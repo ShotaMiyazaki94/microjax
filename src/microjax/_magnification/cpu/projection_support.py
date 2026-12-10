@@ -15,26 +15,28 @@ from .line_roots import line_level_set_roots
 from .support_events import _critical_event_image_seeds, _refine_support_events
 
 
-def _observed_critical_events(image_limb, physical_mask, w_center, rho, lens, *, neighbors):
-    """Refine twelve physical branch ends into critical/source-limb crossings."""
+def _observed_critical_events(trace, w_center, rho, lens):
+    """Refine physical branch ends into critical/source-limb crossings."""
 
-    _, _, previous_mask, following_mask = neighbors
-    counts = jnp.sum(physical_mask, axis=0)
+    image_limb = trace.image_limb
+    counts = trace.image_counts
     previous_change = counts != jnp.roll(counts, 1)
     following_change = counts != jnp.roll(counts, -1)
-    endpoint = physical_mask & (
-        (~previous_mask & previous_change[None, :]) | (~following_mask & following_change[None, :])
+    endpoint = trace.physical_mask & (
+        (~trace.previous_mask & previous_change[None, :]) | (~trace.following_mask & following_change[None, :])
     )
     index = jnp.nonzero(endpoint.reshape(-1), size=4 * (image_limb.shape[0] - 2), fill_value=-1)[0]
     seeds = image_limb.reshape(-1)[jnp.maximum(index, 0)]
-    roots, valid, residual = _refine_support_events(seeds, w_center, rho, lens, critical=True)
+    roots, valid, _ = _refine_support_events(seeds, w_center, rho, lens, critical=True)
     overflow = jnp.sum(endpoint, dtype=jnp.int32) > index.size
-    return roots, valid & (index >= 0), residual, overflow
+    return roots, valid & (index >= 0), overflow
 
 
-def _cartesian_projection_events(image_limb, physical_mask, w_center, rho, lens, axis, *, neighbors):
+def _cartesian_projection_events(trace, w_center, rho, lens, axis):
     """Resolve projection and critical events with one common seed schedule."""
 
+    image_limb = trace.image_limb
+    physical_mask = trace.physical_mask
     coordinate = jnp.real(image_limb * jnp.conj(axis))
     lo = jnp.argmin(jnp.where(physical_mask, coordinate, jnp.inf), axis=1)
     hi = jnp.argmax(jnp.where(physical_mask, coordinate, -jnp.inf), axis=1)
@@ -49,9 +51,7 @@ def _cartesian_projection_events(image_limb, physical_mask, w_center, rho, lens,
     seeds = jnp.concatenate([scouts, branch, probe.images])
     enabled = jnp.concatenate([scout_valid, branch_valid, probe.physical_mask])
     roots, valid, _ = _refine_support_events(seeds, w_center, rho, lens, critical=False, axis=axis)
-    observed, observed_valid, _, overflow = _observed_critical_events(
-        image_limb, physical_mask, w_center, rho, lens, neighbors=neighbors
-    )
+    observed, observed_valid, overflow = _observed_critical_events(trace, w_center, rho, lens)
     return (
         jnp.concatenate([roots, probe.critical_images, observed]),
         jnp.concatenate([valid & enabled, probe.critical_valid, observed_valid]),
@@ -60,17 +60,13 @@ def _cartesian_projection_events(image_limb, physical_mask, w_center, rho, lens,
 
 
 def _cartesian_support_cells_from_events(
-    image_limb,
-    physical_mask,
-    *,
     w_center,
     rho,
+    *,
     lens,
-    axis=1 + 0j,
+    trace,
+    axis,
     topology_uncertain,
-    minimum_ghost_residual,
-    limb_topology,
-    neighbors,
 ):
     """Sort physical events and integrate only cells with image evidence.
 
@@ -80,16 +76,8 @@ def _cartesian_support_cells_from_events(
     be discarded when an unobserved projection turn lies inside a cell.
     """
 
-    maximum_extrema = 4 * image_limb.shape[0]
-    roots, valid, event_overflow = _cartesian_projection_events(
-        image_limb,
-        physical_mask,
-        w_center,
-        rho,
-        lens,
-        axis,
-        neighbors=neighbors,
-    )
+    maximum_extrema = 4 * trace.image_limb.shape[0]
+    roots, valid, event_overflow = _cartesian_projection_events(trace, w_center, rho, lens, axis)
     coordinate = jnp.real(roots * jnp.conj(axis))
     order = jnp.argsort(jnp.where(valid, coordinate, jnp.inf))
     values = jnp.where(valid[order], coordinate[order], jnp.inf)
@@ -102,9 +90,9 @@ def _cartesian_support_cells_from_events(
     cells = jnp.stack([endpoints[:-1], endpoints[1:]], axis=-1)
     active = jnp.isfinite(cells[:, 1]) & (cells[:, 1] > cells[:, 0])
 
-    projected = jnp.real(image_limb * jnp.conj(axis)).reshape(-1)
+    projected = jnp.real(trace.image_limb * jnp.conj(axis)).reshape(-1)
     witnessed = active & jnp.any(
-        physical_mask.reshape(-1)[None, :]
+        trace.physical_mask.reshape(-1)[None, :]
         & (projected[None, :] > cells[:, 0, None])
         & (projected[None, :] < cells[:, 1, None]),
         axis=1,
@@ -124,10 +112,4 @@ def _cartesian_support_cells_from_events(
     # happen to produce a finite integral. Preserve it through the existing
     # support/status contract without changing the selected integration route.
     truncated = jnp.sum(unique, dtype=jnp.int32) > maximum_extrema + 2
-    return (
-        cells,
-        active & occupied,
-        jnp.asarray(topology_uncertain) | truncated | event_overflow,
-        minimum_ghost_residual,
-        limb_topology,
-    )
+    return cells, active & occupied, topology_uncertain | truncated | event_overflow

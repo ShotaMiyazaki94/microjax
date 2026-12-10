@@ -60,13 +60,9 @@ def _angular_support_cells_from_events(
     rho,
     *,
     lens,
-    physical_limb,
-    physical_mask,
-    topology_uncertain,
+    trace,
     minimum_ghost_residual,
     limb_topology,
-    neighbors,
-    edge_activity,
 ):
     """Build fixed-capacity cells from the existing trace and physical events.
 
@@ -76,17 +72,15 @@ def _angular_support_cells_from_events(
     the extra ray solve. This is one common policy for every angular case.
     """
 
+    physical_limb = trace.image_limb
+    physical_mask = trace.physical_mask
     primary = _angular_support_cells_from_trace(
         w_center,
         rho,
         lens=lens,
-        physical_limb=physical_limb,
-        physical_mask=physical_mask,
-        topology_uncertain=topology_uncertain,
+        trace=trace,
         minimum_ghost_residual=minimum_ghost_residual,
         limb_topology=limb_topology,
-        neighbors=neighbors,
-        edge_activity=edge_activity,
     )
     roots = jnp.exp(1j * jnp.concatenate([primary.cells[:, 0], primary.cells[-1:, 1]]))
     valid = jnp.isfinite(roots)
@@ -94,14 +88,7 @@ def _angular_support_cells_from_events(
     probe_positions = _critical_event_positions(probe.critical_images, probe.critical_valid, w_center, rho, lens)
     roots = jnp.concatenate([roots, probe_positions])
     valid = jnp.concatenate([valid, probe.critical_valid])
-    critical, critical_valid, _, event_overflow = _observed_critical_events(
-        physical_limb,
-        physical_mask,
-        w_center,
-        rho,
-        lens,
-        neighbors=neighbors,
-    )
+    critical, critical_valid, event_overflow = _observed_critical_events(trace, w_center, rho, lens)
     critical = _critical_event_positions(critical, critical_valid, w_center, rho, lens)
     roots = jnp.concatenate([roots, critical])
     valid = jnp.concatenate([valid, critical_valid])
@@ -165,16 +152,5 @@ def _angular_support_cells_from_events(
 
     midpoint_inside, invalid = jax.lax.map(classify, (midpoint, needed))
     active = nonempty & (midpoint_inside | inherited)
-    # This records known capacity/interval failures, not a completeness proof.
-    tangencies_valid = jnp.full(
-        (maximum_extrema,),
-        ~overflow & ~event_overflow & jnp.all(invalid == 0) & jnp.all(primary.tangencies_valid),
-    )
-    return AngularSupport(
-        cells,
-        active,
-        primary.topology_uncertain | overflow | event_overflow,
-        minimum_ghost_residual,
-        limb_topology,
-        tangencies_valid,
-    )
+    support_valid = primary.valid & ~overflow & ~event_overflow & jnp.all(invalid == 0)
+    return AngularSupport(cells, active, support_valid)

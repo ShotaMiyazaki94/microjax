@@ -86,66 +86,25 @@ def _trace_state(
     return trace, state
 
 
-def _select_chart(limb_trace, state, w_center, *, n_limb):
+def _select_chart(limb_trace, state, w_center):
     """Compare x/y projections and polar motion from the same image trace."""
     image_limb = limb_trace.image_limb
     minimum_images = 3 if image_limb.shape[0] == 5 else 4
     physical_mask = limb_trace.physical_mask
-    neighbors = (
-        limb_trace.previous_limb,
-        limb_trace.following_limb,
-        limb_trace.previous_mask,
-        limb_trace.following_mask,
-    )
-    edge_activity = (
-        limb_trace.incoming_edge_active,
-        limb_trace.outgoing_edge_active,
-    )
-    incoming_edge_active, outgoing_edge_active = edge_activity
-    previous_limb, following_limb, previous_mask, following_mask = neighbors
-    image_counts = limb_trace.image_counts
-    incoming_same_count = image_counts == jnp.roll(image_counts, 1)
-    outgoing_same_count = image_counts == jnp.roll(image_counts, -1)
-    explicit_same_count_cut = (
-        (~incoming_edge_active | ~outgoing_edge_active)
-        & (incoming_same_count & outgoing_same_count)[None, :]
-        & previous_mask
-        & following_mask
-    )
+    branch_end = ~limb_trace.previous_mask | ~limb_trace.following_mask
 
     def projection_diagnostics(axis):
         projected = jnp.real(image_limb * jnp.conjugate(axis))
-        projected_previous = jnp.real(previous_limb * jnp.conjugate(axis))
-        projected_following = jnp.real(following_limb * jnp.conjugate(axis))
-        # A cut edge must not be used to connect two trace segments, but a
-        # sampled turn at the cut is still a conservative support endpoint.
-        # Omitting it drops the entire strip between the preceding extremum
-        # and a fold transition (the dominant 3->5 Cartesian failure mode).
-        # The builder keeps the cut endpoint at its sampled coordinate rather
-        # than applying a cross-edge fit, so this does not reconnect topology.
+        projected_previous = jnp.real(limb_trace.previous_limb * jnp.conjugate(axis))
+        projected_following = jnp.real(limb_trace.following_limb * jnp.conjugate(axis))
+        # A sampled turn still contributes an extremum at a fold transition.
         projected_turn = (projected - projected_previous) * (projected_following - projected) <= 0.0
-        projected_endpoint = physical_mask & (~previous_mask | ~following_mask | explicit_same_count_cut)
-        extrema = jnp.sum(
-            physical_mask & (projected_turn | projected_endpoint),
-            dtype=jnp.int32,
-        )
+        extrema = jnp.sum(physical_mask & (projected_turn | branch_end), dtype=jnp.int32)
         lower = jnp.min(jnp.where(physical_mask, projected, jnp.inf))
         upper = jnp.max(jnp.where(physical_mask, projected, -jnp.inf))
-        scale = jnp.maximum(
-            upper - lower,
-            128.0 * jnp.finfo(w_center.real.dtype).eps,
-        )
-        maximum_step = (
-            jnp.max(
-                jnp.where(
-                    outgoing_edge_active,
-                    jnp.abs(projected_following - projected),
-                    0.0,
-                )
-            )
-            / scale
-        )
-        return extrema, maximum_step
+        span = jnp.maximum(upper - lower, 128.0 * jnp.finfo(w_center.real.dtype).eps)
+        steps = jnp.where(limb_trace.outgoing_edge_active, jnp.abs(projected_following - projected), 0.0)
+        return extrema, jnp.max(steps) / span
 
     x_axis = jnp.asarray(1.0 + 0.0j, dtype=w_center.dtype)
     y_axis = jnp.asarray(0.0 + 1.0j, dtype=w_center.dtype)
@@ -153,67 +112,46 @@ def _select_chart(limb_trace, state, w_center, *, n_limb):
     y_extrema, y_step = projection_diagnostics(y_axis)
     # Closed image loops have paired extrema. Prefer the projection with
     # valid parity, then the count nearest two extrema per image.
-    closed_trace = (
-        ~state.limb_topology & (state.active_images_min == minimum_images) & (state.active_images_max == minimum_images)
-    )
-    expected_extrema = jnp.int32(2) * state.active_images_min
-    x_parity_bad = (x_extrema & jnp.int32(1)) == 1
-    y_parity_bad = (y_extrema & jnp.int32(1)) == 1
-    use_y_first = closed_trace & (
-        (x_parity_bad & ~y_parity_bad)
-        | (
-            (x_parity_bad == y_parity_bad)
-            & (jnp.abs(y_extrema - expected_extrema) < jnp.abs(x_extrema - expected_extrema))
-        )
-    )
-    primary_axis = jnp.where(use_y_first, y_axis, x_axis)
-    projected_extrema = jnp.where(use_y_first, y_extrema, x_extrema)
+    always_minimum_images = (state.active_images_min == minimum_images) & (state.active_images_max == minimum_images)
+    expected_extrema = 2 * minimum_images
+    y_closer = jnp.abs(y_extrema - expected_extrema) < jnp.abs(x_extrema - expected_extrema)
+    x_odd = (x_extrema % 2) != 0
+    y_odd = (y_extrema % 2) != 0
+    use_y = always_minimum_images & ((x_odd & ~y_odd) | ((x_odd == y_odd) & y_closer))
+    axis = jnp.where(use_y, y_axis, x_axis)
     # A closed projected image loop has paired extrema.  An odd number of
     # sampled turns together with a large traced angular jump identifies a
     # branch whose narrow turning sector is poorly represented by Cartesian
     # nodes. Route that trace to the polar integral.
-    source_phase_step = 2.0 * jnp.pi / jnp.asarray(n_limb, dtype=w_center.real.dtype)
-    underresolved_projected_turn = ((projected_extrema & jnp.int32(1)) == 1) & (
+    source_phase_step = 2.0 * jnp.pi / jnp.asarray(image_limb.shape[1], dtype=w_center.real.dtype)
+    underresolved_projected_turn = jnp.where(use_y, y_odd, x_odd) & (
         state.maximum_angular_step > 0.3 * source_phase_step
     )
     # Compare unresolved image motion per trace sample in both coordinates.
     polar_motion_score = state.polar_conditioning * (
         state.maximum_angular_step / jnp.maximum(source_phase_step, 1.0e-30)
     )
-    # For closed traces compare against the worst projected gap: unlike a
-    # transition, the polar chart has no cut-edge guard and must beat both
-    # Cartesian projections before it is selected.
+    # Closed traces compare against the larger of the two projected gaps.
     cartesian_motion_score = jnp.maximum(x_step, y_step)
-    # At a fold, switch only when the angular gap is resolved and polar
-    # motion is not effectively radial-free. No lens-parameter regions route
-    # the calculation.
-    cartesian_selected_score = jnp.where(use_y_first, y_step, x_step)
-    transition_chart_better = (
+    # At a fold, compare against the selected Cartesian axis.
+    cartesian_selected_score = jnp.where(use_y, y_step, x_step)
+    prefer_polar_at_fold = (
         state.limb_topology
         & (state.active_images_min == minimum_images)
         & (state.active_images_max == minimum_images + 2)
-        & (state.maximum_angular_step > 0.004 * source_phase_step)
         & (state.polar_conditioning > 1.0)
         & (polar_motion_score > cartesian_selected_score)
     )
-    closed_conditioned = (
-        ~state.topology_uncertain & ~state.limb_topology & (polar_motion_score > cartesian_motion_score)
+    prefer_polar_on_closed_trace = ~state.limb_topology & (
+        state.topology_uncertain | underresolved_projected_turn | (polar_motion_score > cartesian_motion_score)
     )
-    conditioned_trace = (
-        transition_chart_better
-        | closed_conditioned
-        | (state.topology_uncertain & ~state.limb_topology)
-        | (~state.limb_topology & underresolved_projected_turn)
-    ) & (state.maximum_angular_step > 0.004 * source_phase_step)
-    resolved_closed_three_cartesian = (
-        ~state.topology_uncertain
-        & ~state.limb_topology
-        & (state.active_images_min == minimum_images)
-        & (state.active_images_max == minimum_images)
-        & (cartesian_motion_score <= 4.0e-4)
+    cartesian_resolved = always_minimum_images & ~state.topology_uncertain & (cartesian_motion_score <= 4.0e-4)
+    use_polar = (
+        (state.maximum_angular_step > 0.004 * source_phase_step)
+        & (prefer_polar_at_fold | prefer_polar_on_closed_trace)
+        & ~cartesian_resolved
     )
-    theta_first = (transition_chart_better | conditioned_trace) & ~resolved_closed_three_cartesian
-    return primary_axis, jax.lax.stop_gradient(theta_first)
+    return axis, jax.lax.stop_gradient(use_polar)
 
 
 def mag_cpu_one_shot(w_center, rho, *, lens, u1=0.0):
@@ -227,29 +165,16 @@ def mag_cpu_one_shot(w_center, rho, *, lens, u1=0.0):
     rho = jnp.asarray(rho, dtype=w_center.real.dtype)
     u1 = jnp.asarray(u1, dtype=w_center.real.dtype)
     trace, state = _trace_state(w_center, rho, lens=lens, n_limb=112)
-    axis, theta_first = _select_chart(trace, state, w_center, n_limb=112)
-    neighbors = (
-        trace.previous_limb,
-        trace.following_limb,
-        trace.previous_mask,
-        trace.following_mask,
-    )
-    common = dict(
-        topology_uncertain=state.topology_uncertain,
-        minimum_ghost_residual=state.ghost_residual_ratio * rho,
-        limb_topology=state.limb_topology,
-        neighbors=neighbors,
-    )
+    axis, use_polar = _select_chart(trace, state, w_center)
 
     def cartesian(_):
         support = _cartesian_support_cells_from_events(
-            trace.image_limb,
-            trace.physical_mask,
-            w_center=w_center,
-            rho=rho,
+            w_center,
+            rho,
             lens=lens,
+            trace=trace,
             axis=axis,
-            **common,
+            topology_uncertain=state.topology_uncertain,
         )
         return _mag_limb_dark_cartesian_impl(
             w_center,
@@ -265,10 +190,9 @@ def mag_cpu_one_shot(w_center, rho, *, lens, u1=0.0):
             w_center,
             rho,
             lens=lens,
-            physical_limb=trace.image_limb,
-            physical_mask=trace.physical_mask,
-            edge_activity=(trace.incoming_edge_active, trace.outgoing_edge_active),
-            **common,
+            trace=trace,
+            minimum_ghost_residual=state.ghost_residual_ratio * rho,
+            limb_topology=state.limb_topology,
         )
         return _mag_limb_dark_angular_moment_from_support(
             w_center,
@@ -278,7 +202,7 @@ def mag_cpu_one_shot(w_center, rho, *, lens, u1=0.0):
             support=support,
         )
 
-    result = jax.lax.cond(theta_first, angular, cartesian, operand=None)
+    result = jax.lax.cond(use_polar, angular, cartesian, operand=None)
     minimum_images = lens.positions.shape[0] + 1
     trace_valid = (
         jnp.all((trace.image_counts >= minimum_images) & ((trace.image_counts - minimum_images) % 2 == 0))

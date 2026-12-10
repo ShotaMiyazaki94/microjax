@@ -1,4 +1,4 @@
-"""Shared bounded GL5/GK11 allocation for the two CPU image moments.
+"""Limb-darkening profile and bounded GL5/GK11 integration of two image moments.
 
 Both moments drive the same allocation, independently of limb darkening.
 The embedded discrepancy is an internal stopping indicator, not an error bound.
@@ -63,6 +63,29 @@ def _kronrod11_rule():
 
 
 _GK11_X, _GK11_W = _kronrod11_rule()
+
+
+def profile_quadrature(dtype):
+    """Return the inner rule's nodes, weights, and Jacobi weight at each node."""
+    nodes = jnp.asarray(PROFILE_NODES, dtype=dtype)
+    weights = jnp.asarray(PROFILE_WEIGHTS, dtype=dtype)
+    return nodes, weights, jnp.sqrt((1.0 - nodes) * (1.0 + nodes))
+
+
+def limb_darkening_mu(source_points, w_center, rho, active):
+    """Evaluate the square-root term of the linear limb-darkening law."""
+    radius = jnp.abs(source_points - w_center) / rho
+    inside = active & (radius < 1.0)
+    # Keep sqrt and its derivative finite on inactive lanes and at the limb.
+    radicand = jnp.where(inside, (1.0 - radius) * (1.0 + radius), 1.0)
+    return jnp.where(inside, jnp.sqrt(radicand), 0.0)
+
+
+def magnification_from_moments(moments, rho, u1):
+    """Normalize the combined image flux by the unlensed source flux."""
+    uniform, profile = moments
+    flux = (1.0 - u1) * uniform + u1 * profile
+    return 3.0 / (jnp.pi * rho**2 * (3.0 - u1)) * flux
 
 
 class MomentIntegral(NamedTuple):

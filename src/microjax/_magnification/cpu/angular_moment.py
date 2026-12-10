@@ -5,6 +5,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 from .lens import lens_map, lens_shear
+from .support import LimbTrace
 
 Array = jnp.ndarray
 ANGULAR_MOMENT_TOPOLOGY = 1 << 17
@@ -13,14 +14,11 @@ ANGULAR_MOMENT_SUPPORT = 1 << 19
 
 
 class AngularSupport(NamedTuple):
-    """Angular cells and the diagnostics required to certify them."""
+    """Angular integration cells, occupancy, and aggregate support validity."""
 
     cells: Array
     active: Array
-    topology_uncertain: Array
-    minimum_ghost_residual: Array
-    limb_topology: Array
-    tangencies_valid: Array
+    valid: Array
 
 
 def _stable_radial_level_value(
@@ -117,24 +115,17 @@ def _angular_support_cells_from_trace(
     rho: Array,
     *,
     lens,
-    physical_limb: Array,
-    physical_mask: Array,
-    topology_uncertain: Array,
+    trace: LimbTrace,
     minimum_ghost_residual: Array,
     limb_topology: Array,
-    neighbors: tuple[Array, Array, Array, Array],
-    edge_activity: tuple[Array, Array],
 ) -> AngularSupport:
-    """Build polar support from an already traced source boundary.
+    """Partition the polar angle at traced image extrema and branch endpoints."""
 
-    Cartesian and polar moments are two coordinate charts of the same image
-    region. Accepting a shared trace here avoids a second boundary-root solve
-    when a poorly conditioned Cartesian projection needs an independent
-    angular certificate.
-    """
-
-    previous_limb, following_limb, previous_mask, following_mask = neighbors
-    incoming_edge_active, outgoing_edge_active = edge_activity
+    physical_limb = trace.image_limb
+    physical_mask = trace.physical_mask
+    previous_limb, following_limb = trace.previous_limb, trace.following_limb
+    previous_mask, following_mask = trace.previous_mask, trace.following_mask
+    incoming_edge_active, outgoing_edge_active = trace.incoming_edge_active, trace.outgoing_edge_active
     previous_step = jnp.angle(physical_limb * jnp.conjugate(previous_limb))
     following_step = jnp.angle(following_limb * jnp.conjugate(physical_limb))
     sampled_sign_change = previous_mask & following_mask & (previous_step * following_step <= 0.0)
@@ -187,14 +178,13 @@ def _angular_support_cells_from_trace(
         & (previous_jump <= 0.5 * image_scale)
         & (following_jump <= 0.5 * image_scale)
     ).reshape(-1)
+    n_extrema = jnp.sum(flat_mask, dtype=jnp.int32)
     indices = jnp.nonzero(flat_mask, size=maximum_extrema, fill_value=-1)[0]
     safe_indices = jnp.maximum(indices, 0)
     selected = fitted.reshape(-1)[safe_indices]
     selected = jnp.where(indices >= 0, selected, 2.0 * jnp.pi)
     selected_images = physical_limb.reshape(-1)[safe_indices]
     sampled_angles = jnp.mod(center, 2.0 * jnp.pi).reshape(-1)[safe_indices]
-    sampled_angles = jnp.where(indices >= 0, sampled_angles, 2.0 * jnp.pi)
-    bracketed = branch_bracketed[safe_indices] & (indices >= 0)
 
     selected, tangencies_valid = _refine_angular_tangencies(
         w_center,
@@ -203,24 +193,11 @@ def _angular_support_cells_from_trace(
         initial_images=selected_images,
         initial_angles=sampled_angles,
         fallback_angles=selected,
-        active=indices >= 0,
-        required=indices >= 0,
-        bracketed=bracketed,
+        n_candidates=jnp.minimum(n_extrema, maximum_extrema),
+        bracketed=branch_bracketed[safe_indices],
     )
-    n_extrema = jnp.sum(flat_mask, dtype=jnp.int32)
-    topology_uncertain = topology_uncertain | (n_extrema > maximum_extrema)
     trace_finite = jnp.all(jnp.isfinite(physical_limb))
-    topology_uncertain = topology_uncertain | ~trace_finite | (n_extrema == 0)
-    # A malformed trace must not be downgraded to a soft topology warning:
-    # otherwise the fallback full-circle cell could agree at two quadrature
-    # orders and be certified as a zero/incorrect support.  Reuse the existing
-    # support-validity channel so every angular caller fails closed.
-    trace_support_valid = trace_finite & (n_extrema > 0) & (n_extrema <= maximum_extrema)
-    tangencies_valid = jnp.where(
-        trace_support_valid,
-        tangencies_valid,
-        jnp.zeros_like(tangencies_valid),
-    )
+    valid = trace_finite & (n_extrema > 0) & (n_extrema <= maximum_extrema) & tangencies_valid
     endpoints = jnp.sort(
         jnp.concatenate(
             (
@@ -230,13 +207,10 @@ def _angular_support_cells_from_trace(
         )
     )
     cells = jnp.stack((endpoints[:-1], endpoints[1:]), axis=-1)
-    physical_counts = jnp.sum(physical_mask, axis=0, dtype=jnp.int32)
     ghost_ratio = minimum_ghost_residual / jnp.maximum(rho, jnp.finfo(cells.dtype).tiny)
     ghost_guard_valid = jnp.isfinite(ghost_ratio) & (ghost_ratio < 1.5)
-    spacing_guard_valid = jnp.max(jnp.abs(jnp.angle(following_limb * jnp.conjugate(physical_limb)))) >= 5.0e-4
-    crossing_guard = (
-        limb_topology & (jnp.max(physical_counts) > jnp.min(physical_counts)) & ghost_guard_valid & spacing_guard_valid
-    )
+    spacing_guard_valid = jnp.max(trace.angular_step) >= 5.0e-4
+    crossing_guard = limb_topology & ghost_guard_valid & spacing_guard_valid
     active = _trace_sector_union_mask(
         cells,
         physical_limb,
@@ -245,14 +219,7 @@ def _angular_support_cells_from_trace(
         outgoing_edge_active,
         conservative_guard=crossing_guard,
     )
-    return AngularSupport(
-        cells,
-        active,
-        topology_uncertain,
-        minimum_ghost_residual,
-        limb_topology,
-        tangencies_valid,
-    )
+    return AngularSupport(cells, active, valid)
 
 
 @jax.custom_jvp
@@ -301,8 +268,7 @@ def _refine_angular_tangencies(
     initial_images: Array,
     initial_angles: Array,
     fallback_angles: Array,
-    active: Array,
-    required: Array,
+    n_candidates: Array,
     bracketed: Array,
 ) -> tuple[Array, Array]:
     """Project traced extrema onto exact radial level-set tangencies.
@@ -389,22 +355,12 @@ def _refine_angular_tangencies(
         angle = jnp.where(converged, refined[1], fallback_angle)
         return (jnp.mod(angle, 2.0 * jnp.pi), converged | is_bracketed, refined[0], converged)
 
-    # Compact extrema before Newton. A vectorized 24-slot solve made every
-    # polar point pay for padding and branch endpoints; the sequential CPU
-    # chart needs exact tangencies only at true, continuously tracked extrema.
-    required = required & active
-    n_required = jnp.sum(required, dtype=jnp.int32)
-    indices = jnp.nonzero(
-        required,
-        size=required.size,
-        fill_value=0,
-    )[0]
+    # The first n_candidates entries contain extrema. Leave the padded
+    # fallback angles untouched and run Newton only on that prefix.
     initial_refined = jnp.mod(fallback_angles, 2.0 * jnp.pi)
-    initial_valid = ~required
 
-    def refine_selected(compact_index, state):
+    def refine_selected(index, state):
         refined_angles, valid, radii, convergence = state
-        index = indices[compact_index]
         angle, is_valid, radius, converged = refine_one(
             initial_images[index],
             initial_angles[index],
@@ -413,16 +369,16 @@ def _refine_angular_tangencies(
         )
         return (
             refined_angles.at[index].set(angle),
-            valid.at[index].set(is_valid),
+            valid & is_valid,
             radii.at[index].set(radius),
             convergence.at[index].set(converged),
         )
 
     refined, valid, radii, converged = jax.lax.fori_loop(
         jnp.int32(0),
-        n_required,
+        n_candidates,
         refine_selected,
-        (initial_refined, initial_valid, jnp.abs(initial_images), jnp.zeros_like(active)),
+        (initial_refined, jnp.asarray(True), jnp.abs(initial_images), jnp.zeros_like(bracketed)),
     )
     refined = jax.lax.stop_gradient(refined)
     refined = _implicit_angular_tangency_angles(

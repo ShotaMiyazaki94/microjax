@@ -6,7 +6,12 @@ import jax.numpy as jnp
 from .lens import lens_map
 from .angular_moment import _stable_radial_level_value, ANGULAR_MOMENT_SUPPORT, ANGULAR_MOMENT_EXHAUSTED
 from .line_roots import line_level_set_roots, physical_line_level_set_roots
-from .projection_moments import PROFILE_NODES, PROFILE_WEIGHTS, integrate_adaptive_moments
+from .projection_moments import (
+    integrate_adaptive_moments,
+    limb_darkening_mu,
+    magnification_from_moments,
+    profile_quadrature,
+)
 from .result import CpuMagnificationResult, INVALID_ROOTS, NONFINITE
 
 Array = jnp.ndarray
@@ -42,20 +47,14 @@ def _physical_ray_intervals(
 
 def _profile_ray_moments(theta, w_center, rho, *, lens):
     lower, upper, active, invalid = _physical_ray_intervals(theta, w_center, rho, lens=lens, refine_roots=True)
-    nodes = jnp.asarray(PROFILE_NODES, dtype=w_center.real.dtype)
-    weights = jnp.asarray(PROFILE_WEIGHTS, dtype=w_center.real.dtype)
-    jacobi_weight = jnp.sqrt((1.0 - nodes) * (1.0 + nodes))
+    nodes, weights, jacobi_weight = profile_quadrature(w_center.real.dtype)
 
     def one_angle(angle, lo, hi, inside):
         midpoint = 0.5 * (lo + hi)
         half_width = 0.5 * (hi - lo)
         radius = midpoint[:, None] + half_width[:, None] * nodes[None, :]
         images = radius * jnp.exp(1j * angle)
-        mapped = lens_map(images, lens)
-        normalized = jnp.abs(mapped - w_center) / rho
-        strictly_inside = inside[:, None] & (normalized < 1.0)
-        radicand = jnp.where(strictly_inside, (1.0 - normalized) * (1.0 + normalized), 1.0)
-        mu = jnp.where(strictly_inside, jnp.sqrt(radicand), 0.0)
+        mu = limb_darkening_mu(lens_map(images, lens), w_center, rho, inside[:, None])
         smooth = radius * mu / jacobi_weight[None, :]
         values = half_width * jnp.sum(weights[None, :] * smooth, axis=-1)
         return jnp.sum(jnp.where(inside, values, 0.0))
@@ -72,12 +71,11 @@ def _mag_limb_dark_angular_moment_from_support(w_center, rho, *, lens, u1, suppo
         support.cells,
         support.active,
     )
-    flux = (1.0 - u1) * integral.value[0] + u1 * integral.value[1]
-    magnification = 3.0 / (jnp.pi * rho**2 * (3.0 - u1)) * flux
+    magnification = magnification_from_moments(integral.value, rho, u1)
     # Trace topology is a routing warning here; physical event support is the
     # structural acceptance signal, matching the shared scheduler's contract.
     status = (
-        jnp.where(jnp.all(support.tangencies_valid), jnp.int32(0), jnp.int32(ANGULAR_MOMENT_SUPPORT))
+        jnp.where(support.valid, jnp.int32(0), jnp.int32(ANGULAR_MOMENT_SUPPORT))
         | jnp.where(integral.status == 0, jnp.int32(0), jnp.int32(INVALID_ROOTS | ANGULAR_MOMENT_EXHAUSTED))
         | jnp.where(jnp.isfinite(magnification), jnp.int32(0), jnp.int32(NONFINITE))
     )
