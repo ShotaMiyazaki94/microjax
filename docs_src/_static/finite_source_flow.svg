@@ -1,100 +1,73 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="620" height="564" viewBox="0 0 620 564"
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="520" viewBox="0 0 500 520"
      role="img" aria-labelledby="title description">
-  <title id="title">How one source position becomes a magnification</title>
+  <title id="title">CPU finite-source magnification at one source position</title>
   <desc id="description">
-    Start with the lens geometry, source centre, radius and brightness profile.
-    Step 1 tests the multipole approximation. If it passes, return its magnification A.
-    Otherwise, step 2 takes each source-limb point w and solves the lens equation for its images z.
-    Step 3 chooses one coordinate system for all images. Cartesian strips fix x and solve for y,
-    or swap the axes. Polar rays fix the angle θ and solve for the radius r.
-    Step 4 uses the intersections to find the intervals inside the images.
-    Step 5 integrates area and μ-weighted area over all images.
-    Step 6 combines these two integrals into the lensed flux and divides by the unlensed flux to return A.
+    The first decision is whether to accept the multipole approximation.
+    Yes returns the estimated magnification. No leads down to the full integral.
+    Trace the source limb and choose one coordinate system for all images.
+    Cartesian strips fix x and solve for y, or swap the axes. Polar rays fix θ
+    and solve for r. Locate image boundaries, integrate area and limb darkening,
+    then return the total image flux divided by the unlensed source flux.
   </desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4"
-            markerWidth="5" markerHeight="5" orient="auto">
-      <path d="M0 0 8 4 0 8Z" fill="#526776"/>
-    </marker>
     <style>
-      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #16354a; }
-      .label { font-size: 19px; font-weight: 600; }
-      .note { font-size: 16px; fill: #425d6a; }
-      .step { fill: #fff; stroke: #adc0c8; stroke-width: 1.5; }
-      .number { fill: #16354a; }
-      .digit { font-size: 16px; font-weight: 600; fill: #fff; text-anchor: middle; }
-      .cut { fill: #fff5ed; stroke: #cc8258; stroke-width: 1.5; }
-      .result { fill: #e5f4f1; stroke: #388079; stroke-width: 1.5; }
-      .result-title { fill: #005e59; font-size: 19px; font-weight: 650; }
-      .line { fill: none; stroke: #526776; stroke-width: 2; stroke-linejoin: round; }
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #283333; text-anchor: middle; }
+      .heading { font-size: 20px; font-weight: 600; }
+      .label { font-size: 18px; font-weight: 600; }
+      .detail { font-size: 17px; }
+      .math { font-family: Georgia, "Times New Roman", serif; font-style: italic; }
+      .process { fill: #fff; stroke: #53615f; stroke-width: 1.5; }
+      .output { fill: #edf5f2; stroke: #376b69; stroke-width: 1.7; }
+      .arrow { fill: none; stroke: #36423f; stroke-width: 1.8; marker-end: url(#tip); }
+      .divider { fill: none; stroke: #b7bfbc; stroke-width: 1; }
     </style>
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto">
+      <path d="M0 0 8 4 0 8Z" fill="#36423f"/>
+    </marker>
   </defs>
-  <rect width="620" height="564" rx="12" fill="#f8fafb"/>
+  <rect width="500" height="520" fill="#fff"/>
 
-  <g class="line">
-    <path d="M200 62V83" marker-end="url(#arrow)"/>
-    <path d="M387 108H443" marker-end="url(#arrow)"/>
-    <path d="M200 130V163" marker-end="url(#arrow)"/>
-    <path d="M310 208V227" marker-end="url(#arrow)"/>
-    <path d="M310 272V284H164V295" marker-end="url(#arrow)"/>
-    <path d="M310 284H456V295" marker-end="url(#arrow)"/>
-    <path d="M164 348V362H456V348"/>
-    <path d="M310 362V374" marker-end="url(#arrow)"/>
-    <path d="M310 419V437" marker-end="url(#arrow)"/>
-    <path d="M200 482V500" marker-end="url(#arrow)"/>
-    <path d="M311 524H358" marker-end="url(#arrow)"/>
-  </g>
+  <rect class="process" x="56" y="4" width="280" height="32"/>
+  <text x="196" y="26" class="detail">Lens geometry and source disk</text>
+  <path class="arrow" d="M196 36V49"/>
 
-  <rect x="22" y="14" width="576" height="48" rx="8" fill="#e7eef1"/>
-  <text x="39" y="35" class="label">One source position</text>
-  <text x="39" y="55" class="note">Lens geometry, source centre, radius and brightness profile</text>
+  <path class="process" d="M196 51 333 90 196 129 59 90Z"/>
+  <text x="196" y="87" class="label">1. Do the multipole</text>
+  <text x="196" y="106" class="label">checks pass?</text>
+  <path class="arrow" d="M334 90H371"/>
+  <text x="352" y="81" class="detail">Yes</text>
+  <rect class="output" x="373" y="56" width="123" height="69"/>
+  <text x="434.5" y="78" class="heading">Return <tspan class="math">A</tspan></text>
+  <text x="434.5" y="99" class="detail">Multipole</text>
+  <text x="434.5" y="119" class="detail">approximation</text>
+  <path class="arrow" d="M196 129V151"/>
+  <text x="218" y="146" class="detail">No</text>
 
-  <rect x="22" y="86" width="365" height="44" rx="8" class="step"/>
-  <circle cx="48" cy="108" r="14" class="number"/>
-  <text x="48" y="114" class="digit">1</text>
-  <text x="73" y="115" class="label">Test the multipole approximation</text>
-  <text x="415" y="100" class="note" text-anchor="middle">Pass</text>
-  <rect x="446" y="82" width="152" height="51" rx="10" class="result"/>
-  <text x="522" y="104" class="result-title" text-anchor="middle">Return <tspan font-style="italic">A</tspan></text>
-  <text x="522" y="124" class="note" text-anchor="middle">Multipole estimate</text>
-  <text x="213" y="153" class="note">Needs integration</text>
+  <rect class="process" x="5" y="153" width="382" height="50"/>
+  <text x="196" y="175" class="heading">2. Trace the source limb</text>
+  <text x="196" y="195" class="detail">Find all images <tspan class="math">z</tspan> of each limb point <tspan class="math">w</tspan></text>
+  <path class="arrow" d="M196 203V218"/>
 
-  <rect x="22" y="166" width="576" height="42" rx="8" class="step"/>
-  <circle cx="48" cy="187" r="14" class="number"/>
-  <text x="48" y="193" class="digit">2</text>
-  <text x="73" y="194" class="label">Trace the source limb</text>
-  <text x="580" y="193" class="note" text-anchor="end">Given w, solve for all images z</text>
+  <rect class="process" x="5" y="220" width="382" height="83"/>
+  <text x="196" y="243" class="heading">3. Choose one set of cuts</text>
+  <path class="divider" d="M5 251H387M196 251V303"/>
+  <text x="100.5" y="273" class="label">Cartesian strips</text>
+  <text x="100.5" y="295" class="detail">Fix <tspan class="math">x</tspan>, solve for <tspan class="math">y</tspan></text>
+  <text x="291.5" y="273" class="label">Polar rays</text>
+  <text x="291.5" y="295" class="detail">Fix <tspan class="math">θ</tspan>, solve for <tspan class="math">r</tspan></text>
+  <path class="arrow" d="M196 303V317"/>
 
-  <rect x="22" y="230" width="576" height="42" rx="8" class="step"/>
-  <circle cx="48" cy="251" r="14" class="number"/>
-  <text x="48" y="257" class="digit">3</text>
-  <text x="73" y="258" class="label">Choose how to slice the images</text>
-  <text x="580" y="257" class="note" text-anchor="end">One chart for all images</text>
+  <rect class="process" x="5" y="319" width="382" height="49"/>
+  <text x="196" y="341" class="heading">4. Locate the image boundaries</text>
+  <text x="196" y="361" class="detail">Find tangencies, entries and exits</text>
+  <path class="arrow" d="M196 368V383"/>
 
-  <rect x="32" y="298" width="264" height="50" rx="8" class="cut"/>
-  <text x="164" y="320" class="label" text-anchor="middle">Cartesian strips</text>
-  <text x="164" y="340" class="note" text-anchor="middle">Fix x, solve for y (or swap axes)</text>
-  <rect x="324" y="298" width="264" height="50" rx="8" class="cut"/>
-  <text x="456" y="320" class="label" text-anchor="middle">Polar rays</text>
-  <text x="456" y="340" class="note" text-anchor="middle">Fix θ, solve for radius r</text>
+  <rect class="process" x="5" y="385" width="382" height="49"/>
+  <text x="196" y="407" class="heading">5. Integrate area and brightness</text>
+  <text x="196" y="427" class="detail">Sum area and <tspan class="math">μ</tspan>-weighted area over all images</text>
+  <path class="arrow" d="M196 434V449"/>
 
-  <rect x="22" y="377" width="576" height="42" rx="8" class="step"/>
-  <circle cx="48" cy="398" r="14" class="number"/>
-  <text x="48" y="404" class="digit">4</text>
-  <text x="73" y="405" class="label">Locate the limits of each image</text>
-  <text x="580" y="404" class="note" text-anchor="end">Find occupied intervals</text>
-
-  <rect x="22" y="440" width="576" height="42" rx="8" class="step"/>
-  <circle cx="48" cy="461" r="14" class="number"/>
-  <text x="48" y="467" class="digit">5</text>
-  <text x="73" y="468" class="label">Integrate area and brightness</text>
-  <text x="580" y="467" class="note" text-anchor="end">∫ dA and ∫ μ dA over all images</text>
-
-  <rect x="22" y="503" width="289" height="42" rx="8" class="step"/>
-  <circle cx="48" cy="524" r="14" class="number"/>
-  <text x="48" y="530" class="digit">6</text>
-  <text x="73" y="531" class="label">Normalize the flux</text>
-  <rect x="361" y="499" width="237" height="51" rx="10" class="result"/>
-  <text x="479.5" y="521" class="result-title" text-anchor="middle">Return <tspan font-style="italic">A</tspan></text>
-  <text x="479.5" y="541" class="note" text-anchor="middle">Lensed flux / unlensed flux</text>
+  <rect class="output" x="5" y="451" width="382" height="59"/>
+  <text x="196" y="476" class="heading">6. Normalize the flux</text>
+  <text x="196" y="500" class="detail"><tspan class="math">A</tspan> = total image flux / unlensed source flux</text>
 </svg>
