@@ -7,14 +7,40 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from .angular_limb_dark import integrate_polar_images
-from .cartesian_limb_dark import integrate_cartesian_images
+from .cartesian import integrate_cartesian_images
+from .polar import integrate_polar_images
 from .projection_moments import magnification_from_moments
 from .result import CpuMagnificationResult, NONFINITE, ONE_SHOT_UNRESOLVED_GEOMETRY
-from .support import trace_source_limb_record
-from .lens import binary_lens
+from .support import trace_source_limb
 
 Array = jnp.ndarray
+
+
+def mag_cpu_one_shot(w_center, rho, *, lens, u1=0.0):
+    """Integrate uniform and linear-LD moments on a shared geometry.
+
+    The 112-point limb trace and bounded quadrature are fixed. Both moments
+    control allocation, including at u1=0. A structural warning preserves
+    the best-effort value and never triggers a second chart or a retry.
+    """
+    w_center = jnp.asarray(w_center)
+    rho = jnp.asarray(rho, dtype=w_center.real.dtype)
+    u1 = jnp.asarray(u1, dtype=w_center.real.dtype)
+    trace, state = _trace_state(w_center, rho, lens=lens, n_limb=112)
+    axis, use_polar = _select_chart(trace, state, w_center)
+
+    moments, integration_status = jax.lax.cond(
+        use_polar,
+        lambda: integrate_polar_images(w_center, rho, lens=lens, trace=trace),
+        lambda: integrate_cartesian_images(
+            w_center, rho, lens=lens, trace=trace, axis=axis, topology_uncertain=state.topology_uncertain
+        ),
+    )
+    magnification = magnification_from_moments(moments, rho, u1)
+    status = (
+        state.status | integration_status | jnp.where(jnp.isfinite(magnification), jnp.int32(0), jnp.int32(NONFINITE))
+    )
+    return CpuMagnificationResult(magnification, status)
 
 
 class OneShotState(NamedTuple):
@@ -38,7 +64,7 @@ def _trace_state(
 ):
     """Trace once and extract the state used by both brightness profiles."""
 
-    trace = trace_source_limb_record(
+    trace = trace_source_limb(
         w_center,
         rho,
         lens=lens,
@@ -160,34 +186,3 @@ def _select_chart(limb_trace, state, w_center):
         & ~cartesian_resolved
     )
     return axis, jax.lax.stop_gradient(use_polar)
-
-
-def mag_cpu_one_shot(w_center, rho, *, lens, u1=0.0):
-    """Integrate uniform and linear-LD moments on a shared geometry.
-
-    The 112-point limb trace and bounded quadrature are fixed. Both moments
-    control allocation, including at u1=0. A structural warning preserves
-    the best-effort value and never triggers a second chart or a retry.
-    """
-    w_center = jnp.asarray(w_center)
-    rho = jnp.asarray(rho, dtype=w_center.real.dtype)
-    u1 = jnp.asarray(u1, dtype=w_center.real.dtype)
-    trace, state = _trace_state(w_center, rho, lens=lens, n_limb=112)
-    axis, use_polar = _select_chart(trace, state, w_center)
-
-    moments, integration_status = jax.lax.cond(
-        use_polar,
-        lambda: integrate_polar_images(w_center, rho, lens=lens, trace=trace),
-        lambda: integrate_cartesian_images(
-            w_center, rho, lens=lens, trace=trace, axis=axis, topology_uncertain=state.topology_uncertain
-        ),
-    )
-    magnification = magnification_from_moments(moments, rho, u1)
-    status = (
-        state.status | integration_status | jnp.where(jnp.isfinite(magnification), jnp.int32(0), jnp.int32(NONFINITE))
-    )
-    return CpuMagnificationResult(magnification, status)
-
-
-def mag_binary_cpu_one_shot(w_center, rho, *, s, q, u1=0.0):
-    return mag_cpu_one_shot(w_center, rho, lens=binary_lens(s, q), u1=u1)

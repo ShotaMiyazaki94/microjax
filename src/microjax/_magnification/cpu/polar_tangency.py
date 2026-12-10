@@ -1,35 +1,14 @@
-"""Angular support and implicit tangency derivatives for the CPU solver."""
+"""Locate the angular extrema of traced images and differentiate their tangency equations."""
 
 from __future__ import annotations
+
 import jax
 import jax.numpy as jnp
+
 from .lens import lens_map, lens_shear
-from .line_roots import line_level_set_roots, physical_line_level_set_roots
 from .support import LimbTrace
 
 Array = jnp.ndarray
-
-
-def _stable_radial_level_value(
-    angles: Array,
-    radii: Array,
-    w_center: Array,
-    rho: Array,
-    *,
-    lens,
-) -> Array:
-    """Evaluate ``|N| - rho |D|`` without squared-level-set cancellation."""
-
-    trailing = max(0, radii.ndim - angles.ndim)
-    unit = jnp.exp(1j * jnp.reshape(angles, angles.shape + (1,) * trailing))
-    image = radii * unit
-    factors = jnp.conj(image[..., None] - lens.positions)
-    denominator = jnp.prod(factors, axis=-1)
-    numerator = (image - w_center) * denominator
-    for index in range(lens.positions.shape[0]):
-        other = jnp.concatenate((factors[..., :index], factors[..., index + 1 :]), axis=-1)
-        numerator = numerator - lens.masses[index] * jnp.prod(other, axis=-1)
-    return jnp.abs(numerator) - rho * jnp.abs(denominator)
 
 
 def _angular_trace_endpoints(
@@ -127,44 +106,6 @@ def _angular_trace_endpoints(
         )
     )
     return endpoints, valid
-
-
-@jax.custom_jvp
-def _implicit_angular_tangency_angles(angles, radii, converged, w_center, rho, lens):
-    """Keep the refined angles and differentiate only converged tangencies."""
-
-    return angles
-
-
-@_implicit_angular_tangency_angles.defjvp
-def _implicit_angular_tangency_angles_jvp(primals, tangents):
-    angles, radii, converged, w_center, rho, lens = primals
-    _, _, _, dw, drho, dlens = tangents
-    # Failed Newton lanes retain their historical zero endpoint derivative.
-    # Benign coordinates prevent undefined auxiliary tangents in those lanes.
-    radius = jnp.where(converged, radii, 0.417)
-    angle = jnp.where(converged, angles, 0.263)
-    image = radius * jnp.exp(1.0j * angle)
-
-    def level(w_center, rho, lens):
-        offset = lens_map(image, lens) - w_center
-        return jnp.real(offset * jnp.conj(offset)) - rho * rho
-
-    shear = lens_shear(image, lens)
-    offset = lens_map(image, lens) - w_center
-    image_motion = 1.0j * image - 1.0j * shear * jnp.conj(image)
-    angular_derivative = 2 * jnp.real(jnp.conj(offset) * image_motion)
-    _, parameter_derivative = jax.jvp(
-        level,
-        (w_center, rho, lens),
-        (dw, drho, dlens),
-    )
-    # H(r, theta, p)=0 and H_r=0 imply dtheta=-H_p/H_theta. No
-    # differentiation of Newton iterates or 2x2 implicit solve is needed.
-    # A genuinely singular accepted tangency is not regularized by epsilon.
-    denominator = jnp.where(converged, angular_derivative, 1.0)
-    derivative = jnp.where(converged, -parameter_derivative / denominator, 0.0)
-    return angles, derivative
 
 
 def _refine_angular_tangencies(
@@ -302,25 +243,39 @@ def _refine_angular_tangencies(
     return refined, valid
 
 
-def _physical_ray_intervals(
-    theta: Array,
-    w_center: Array,
-    rho: Array,
-    *,
-    lens,
-    refine_roots: bool = False,
-) -> tuple[Array, Array, Array, Array]:
-    """Classify radial intervals, refining the roots when integrating their brightness moments."""
+@jax.custom_jvp
+def _implicit_angular_tangency_angles(angles, radii, converged, w_center, rho, lens):
+    """Keep the refined angles and differentiate only converged tangencies."""
 
-    solve = physical_line_level_set_roots if refine_roots else line_level_set_roots
-    roots = solve(0.0j, jnp.exp(1.0j * theta), w_center, rho, lens=lens)
-    valid = (roots.imag == 0) & jnp.isfinite(roots.real) & (roots.real >= 0)
-    radii = jnp.sort(jnp.where(valid, roots.real, jnp.inf), axis=-1)
-    outer = jnp.maximum(jnp.max(jnp.where(valid, roots.real, 0), axis=-1) + 1, 1)
-    radii = jnp.where(jnp.isfinite(radii), radii, outer[:, None])
-    boundaries = jnp.concatenate([jnp.zeros_like(outer[:, None]), radii, outer[:, None]], axis=-1)
-    lower, upper = boundaries[:, :-1], boundaries[:, 1:]
-    values = _stable_radial_level_value(theta, 0.5 * (lower + upper), w_center, rho, lens=lens)
-    inside = (values <= 0) & (upper > lower) & jnp.any(valid, axis=-1)[:, None]
-    invalid = jnp.sum(~jnp.isfinite(roots), axis=-1, dtype=jnp.int32)
-    return lower, upper, inside, invalid
+    return angles
+
+
+@_implicit_angular_tangency_angles.defjvp
+def _implicit_angular_tangency_angles_jvp(primals, tangents):
+    angles, radii, converged, w_center, rho, lens = primals
+    _, _, _, dw, drho, dlens = tangents
+    # Failed Newton lanes retain their historical zero endpoint derivative.
+    # Benign coordinates prevent undefined auxiliary tangents in those lanes.
+    radius = jnp.where(converged, radii, 0.417)
+    angle = jnp.where(converged, angles, 0.263)
+    image = radius * jnp.exp(1.0j * angle)
+
+    def level(w_center, rho, lens):
+        offset = lens_map(image, lens) - w_center
+        return jnp.real(offset * jnp.conj(offset)) - rho * rho
+
+    shear = lens_shear(image, lens)
+    offset = lens_map(image, lens) - w_center
+    image_motion = 1.0j * image - 1.0j * shear * jnp.conj(image)
+    angular_derivative = 2 * jnp.real(jnp.conj(offset) * image_motion)
+    _, parameter_derivative = jax.jvp(
+        level,
+        (w_center, rho, lens),
+        (dw, drho, dlens),
+    )
+    # H(r, theta, p)=0 and H_r=0 imply dtheta=-H_p/H_theta. No
+    # differentiation of Newton iterates or 2x2 implicit solve is needed.
+    # A genuinely singular accepted tangency is not regularized by epsilon.
+    denominator = jnp.where(converged, angular_derivative, 1.0)
+    derivative = jnp.where(converged, -parameter_derivative / denominator, 0.0)
+    return angles, derivative
