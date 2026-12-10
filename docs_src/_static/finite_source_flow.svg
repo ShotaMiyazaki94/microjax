@@ -17,12 +17,12 @@
       .detail { font-size: 17px; }
       .math { font-family: Georgia, "Times New Roman", serif; font-style: italic; }
       .process { fill: #fff; stroke: #53615f; stroke-width: 1.5; }
-      .output { fill: #edf5f2; stroke: #376b69; stroke-width: 1.7; }
-      .arrow { fill: none; stroke: #36423f; stroke-width: 1.8; marker-end: url(#tip); }
+      .output { fill: #f4e3de; stroke: #793247; stroke-width: 1.7; }
+      .arrow { fill: none; stroke: #283333; stroke-width: 1.8; marker-end: url(#tip); }
       .divider { fill: none; stroke: #b7bfbc; stroke-width: 1; }
     </style>
     <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto">
-      <path d="M0 0 8 4 0 8Z" fill="#36423f"/>
+      <path d="M0 0 8 4 0 8Z" fill="#283333"/>
     </marker>
   </defs>
   <rect width="500" height="520" fill="#fff"/>
