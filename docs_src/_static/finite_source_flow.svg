@@ -4,11 +4,12 @@
   <desc id="description">
     Start with the lens geometry, source centre, radius and brightness profile.
     Step 1 tests the multipole approximation. If it passes, return its magnification A.
-    Otherwise, step 2 traces the source limb to find image boundaries.
-    Step 3 chooses Cartesian strips or polar rays for all images.
-    The paths rejoin at step 4, which locates the limits of each image.
-    Step 5 integrates image area and μ-weighted area over the occupied intervals.
-    Step 6 normalizes the flux and returns the magnification A.
+    Otherwise, step 2 takes each source-limb point w and solves the lens equation for its images z.
+    Step 3 chooses one coordinate system for all images. Cartesian strips fix x and solve for y,
+    or swap the axes. Polar rays fix the angle θ and solve for the radius r.
+    Step 4 uses the intersections to find the intervals inside the images.
+    Step 5 integrates area and μ-weighted area over all images.
+    Step 6 combines these two integrals into the lensed flux and divides by the unlensed flux to return A.
   </desc>
   <defs>
     <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4"
@@ -41,7 +42,7 @@
     <path d="M310 362V374" marker-end="url(#arrow)"/>
     <path d="M310 419V437" marker-end="url(#arrow)"/>
     <path d="M200 482V500" marker-end="url(#arrow)"/>
-    <path d="M376 524H443" marker-end="url(#arrow)"/>
+    <path d="M311 524H358" marker-end="url(#arrow)"/>
   </g>
 
   <rect x="22" y="14" width="576" height="48" rx="8" fill="#e7eef1"/>
@@ -62,7 +63,7 @@
   <circle cx="48" cy="187" r="14" class="number"/>
   <text x="48" y="193" class="digit">2</text>
   <text x="73" y="194" class="label">Trace the source limb</text>
-  <text x="580" y="193" class="note" text-anchor="end">Map limb points to images</text>
+  <text x="580" y="193" class="note" text-anchor="end">Given w, solve for all images z</text>
 
   <rect x="22" y="230" width="576" height="42" rx="8" class="step"/>
   <circle cx="48" cy="251" r="14" class="number"/>
@@ -72,28 +73,28 @@
 
   <rect x="32" y="298" width="264" height="50" rx="8" class="cut"/>
   <text x="164" y="320" class="label" text-anchor="middle">Cartesian strips</text>
-  <text x="164" y="340" class="note" text-anchor="middle">Fix x or y</text>
+  <text x="164" y="340" class="note" text-anchor="middle">Fix x, solve for y (or swap axes)</text>
   <rect x="324" y="298" width="264" height="50" rx="8" class="cut"/>
   <text x="456" y="320" class="label" text-anchor="middle">Polar rays</text>
-  <text x="456" y="340" class="note" text-anchor="middle">Fix the image angle θ</text>
+  <text x="456" y="340" class="note" text-anchor="middle">Fix θ, solve for radius r</text>
 
   <rect x="22" y="377" width="576" height="42" rx="8" class="step"/>
   <circle cx="48" cy="398" r="14" class="number"/>
   <text x="48" y="404" class="digit">4</text>
   <text x="73" y="405" class="label">Locate the limits of each image</text>
-  <text x="580" y="404" class="note" text-anchor="end">Refine the endpoints</text>
+  <text x="580" y="404" class="note" text-anchor="end">Find occupied intervals</text>
 
   <rect x="22" y="440" width="576" height="42" rx="8" class="step"/>
   <circle cx="48" cy="461" r="14" class="number"/>
   <text x="48" y="467" class="digit">5</text>
   <text x="73" y="468" class="label">Integrate area and brightness</text>
-  <text x="580" y="467" class="note" text-anchor="end">Area and μ-weighted area</text>
+  <text x="580" y="467" class="note" text-anchor="end">∫ dA and ∫ μ dA over all images</text>
 
-  <rect x="22" y="503" width="354" height="42" rx="8" class="step"/>
+  <rect x="22" y="503" width="289" height="42" rx="8" class="step"/>
   <circle cx="48" cy="524" r="14" class="number"/>
   <text x="48" y="530" class="digit">6</text>
   <text x="73" y="531" class="label">Normalize the flux</text>
-  <rect x="446" y="499" width="152" height="51" rx="10" class="result"/>
-  <text x="522" y="521" class="result-title" text-anchor="middle">Return <tspan font-style="italic">A</tspan></text>
-  <text x="522" y="541" class="note" text-anchor="middle">Integrated flux ratio</text>
+  <rect x="361" y="499" width="237" height="51" rx="10" class="result"/>
+  <text x="479.5" y="521" class="result-title" text-anchor="middle">Return <tspan font-style="italic">A</tspan></text>
+  <text x="479.5" y="541" class="note" text-anchor="middle">Lensed flux / unlensed flux</text>
 </svg>

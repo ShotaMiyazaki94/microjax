@@ -1,11 +1,11 @@
 How the CPU computes finite-source magnification
 ================================================
 
-The magnification :math:`A` is the **total flux in all the images divided
-by the flux of the unlensed star**. Lensing preserves surface brightness,
-so for a uniform star this is simply an area ratio. For a limb-darkened
-star, image patches that map to its bright centre contribute more flux per
-unit area.
+At each source position the CPU returns one magnification :math:`A`, the
+**total flux in all the images divided by the flux of the unlensed star**.
+In the example below, five images together give :math:`A=10.1362` for a
+limb-darkened star. An observer who cannot resolve the images receives
+10.1362 times the flux of the star alone.
 
 .. figure:: _static/finite_source_flow.svg
    :alt: Test a multipole approximation at the source centre. If it passes, return its magnification. Otherwise trace the source limb, choose Cartesian strips or polar rays, locate the image boundaries, integrate area and brightness, and normalize the flux.
@@ -14,11 +14,45 @@ unit area.
    The CPU makes this decision separately for each position along a light
    curve. Both binary and triple lenses follow this flow.
 
+The lens equation and the flux ratio
+------------------------------------
+
+Write :math:`z=x+iy` for a position in the image plane and :math:`w` for
+a position in the source plane. A ray observed at :math:`z` comes from
+:math:`w` given by the point-mass lens equation
+
+.. math::
+
+   w=\mathcal L(z)=z-\sum_{j=1}^{N}\frac{\epsilon_j}{\bar z-\bar z_j}.
+
+Here :math:`z_j` is the position of lens :math:`j`, :math:`\epsilon_j` is
+its fraction of the total mass, and a bar denotes complex conjugation.
+There are two terms for a binary and three for a triple. All positions
+are in Einstein radii of the total mass.
+
+Let :math:`S` be the source disk with centre :math:`w_c` and radius
+:math:`\rho`. Its images occupy the region :math:`\Omega` consisting of
+**every** :math:`z` for which :math:`|\mathcal L(z)-w_c|\leq\rho`.
+If the source has surface brightness :math:`I(w)`, the target is
+
+.. math::
+
+   A=\frac{F_{\rm images}}{F_{\rm source}}
+    =\frac{\displaystyle\int_\Omega I(\mathcal L(z))\,d^2z}
+           {\displaystyle\int_S I(w)\,d^2w}.
+
+Lensing preserves surface brightness. A patch of image area :math:`d^2z`
+therefore contributes the brightness of the source point it maps to,
+multiplied by its area. For a uniform star, the brightness cancels and
+:math:`A` is the total image area divided by :math:`\pi\rho^2`.
+
 1. Test the multipole approximation
 -----------------------------------
 
-If magnification varies smoothly across the star, the CPU can estimate its
-disk average from the point-source images at the centre. It includes the
+The same flux ratio can be obtained by averaging the point-source
+magnification over the disk, weighted by source brightness. If magnification
+varies smoothly across the star, the CPU can estimate this average from
+the point-source images at the centre. It includes the
 leading corrections for the source radius :math:`\rho`, of orders
 :math:`\rho^2` and :math:`\rho^4` (quadrupole and hexadecapole). Near a
 caustic, moving a point source even a short distance can create or destroy
@@ -53,12 +87,19 @@ centre :math:`w_c` gives two different routes.
 2. Trace the source limb
 ------------------------
 
-Let :math:`w` be a point on the source and :math:`z` an image position.
-The lens map :math:`\mathcal L` takes an image point back to its source,
-:math:`w=\mathcal L(z)`. To trace the outlines, the CPU uses the map in
-reverse. It places 112 equally spaced points on the circular limb,
-:math:`w(\phi)=w_c+\rho e^{i\phi}`. For each known :math:`w(\phi)` it
-solves for **all physical images** :math:`z`.
+The full calculation starts by finding where the edge of the star appears
+in the image plane. The CPU takes 112 equally spaced angles :math:`\phi`
+around the source limb. At each angle, the source point on the right-hand
+side is known, and the unknown is the complex image position :math:`z`
+(both :math:`x` and :math:`y`).
+
+.. math::
+
+   \mathcal L(z)=w_c+\rho e^{i\phi}.
+
+For the example binary, the lenses sit at :math:`-3/13` and :math:`10/13`
+on the real axis, with mass fractions :math:`10/13` and :math:`3/13`,
+respectively. Even a single point on the limb has several solutions.
 
 .. figure:: _static/finite_source_images.png
    :alt: An orange point on the right edge of the source maps to five orange points on separate images around the two lenses. The long image on the left curves around the origin.
@@ -69,9 +110,11 @@ solves for **all physical images** :math:`z`.
    Lighter teal indicates higher surface brightness (:math:`u_1=0.5`).
    Distances are in Einstein radii of the total lens mass.
 
-Roots from one limb point seed the solve at the next. The CPU checks
-candidate images against the lens equation and tracks neighbouring points
-on each outline. In this example all five images persist around the limb.
+Eliminating :math:`\bar z` gives a polynomial in :math:`z` (degree five
+for a binary and ten for a triple). The CPU checks candidate roots against
+the original lens equation to identify physical images. Roots from one
+limb point seed the next solve, tracing each outline. In this example all
+five images persist around the limb.
 If the limb crosses a fold of a caustic, the image count changes by two.
 The solver marks the break so it can locate where the two branches meet.
 
@@ -115,12 +158,23 @@ radial distance. The CPU selects polar rays.
 4. Locate the limits of each image
 ----------------------------------
 
-Consider the long image on the left of the first image-plane plot. Before
-placing rays, the CPU needs to know **which angles reach the arc**. The
-trace shows where its image angle stops increasing and turns back. Starting
-from those points, the solver refines the two tangent rays. At either end a
-ray just touches the image, so its entry and exit radii coincide. Here the
-arc spans :math:`175.55^\circ` to :math:`225.88^\circ`.
+Consider the long image on the left of the image-plane plot. To test
+where a point on a polar ray maps relative to the source limb, define
+
+.. math::
+
+   H_\theta(r)=|\mathcal L(r e^{i\theta})-w_c|^2-\rho^2.
+
+At a root the image point maps to the limb. A negative value places its
+source point inside the disk. This function answers two questions about
+the arc.
+
+**Which angles reach it?** At either end of the arc a tangent ray just
+touches the outline. Two radial roots coincide there, so
+:math:`H_\theta(r)=0` and :math:`\partial H_\theta(r)/\partial r=0`.
+The trace shows where the image angle turns back, giving starting values
+to refine **both** :math:`r` and :math:`\theta`. Here the arc extends
+from :math:`175.55^\circ` to :math:`225.88^\circ`.
 
 The solver uses these turning points to divide the angle range. At a fold
 it also finds where branches meet on the critical curve of the lens.
@@ -130,21 +184,31 @@ lets the integrator place rays even in a narrow arc that could fall between
 evenly spaced rays. A branch that appears and disappears between two limb
 samples can still escape detection.
 
-Within an occupied range, the question becomes **which radii on this ray
-are inside an image**. For fixed :math:`\theta` set
-:math:`z=r e^{i\theta}` and solve the source-boundary equation
-
-.. math::
-
-   H(z) = |\mathcal L(z)-w_c|^2-\rho^2 = 0.
-
-The CPU sorts the nonnegative boundary roots and tests between neighbours.
-Where :math:`H<0` the ray maps inside the source disk. One ray may pass
-through several images, in which case every occupied interval contributes.
-Cartesian strips use the same boundary equation along a straight line.
+**Where does a given ray enter and leave?** Fix :math:`\theta` and solve
+:math:`H_\theta(r)=0` for the single real unknown :math:`r\geq0`. Each
+crossing can map to a different point on the source limb. The CPU sorts
+the roots and tests between them to find the occupied intervals. On a
+vertical Cartesian cut the boundary equation uses :math:`z=x+iy` with
+:math:`x` fixed and :math:`y` unknown. Inside an occupied interval,
+evaluating :math:`\mathcal L(z)` directly gives the source point whose
+brightness to use.
 
 5. Integrate area and brightness
 --------------------------------
+
+In polar coordinates, the numerator of :math:`A` is
+
+.. math::
+
+   F_{\rm images}=\int_0^{2\pi}
+     \left[\sum_k\int_{r_k^-}^{r_k^+}
+        I(\mathcal L(r e^{i\theta}))\,r\,dr\right]d\theta.
+
+Read the integral from the inside out. At one angle :math:`\theta`, each
+pair :math:`[r_k^-,r_k^+]` bounds an occupied segment on the ray. Add
+the flux per radian from every segment, then integrate over angle. With
+vertical Cartesian strips, integrate :math:`I(\mathcal L(x+iy))\,dy`
+between each pair of boundary heights, then integrate the sum over :math:`x`.
 
 .. figure:: _static/finite_source_arc.png
    :alt: Entry and exit radii meet at both angular ends of the arc. Between them the radial interval has positive area per radian. The orange line marks the cut at 200 degrees.
@@ -152,20 +216,21 @@ Cartesian strips use the same boundary equation along a straight line.
 
    At :math:`\theta=200^\circ` the ray enters the left-hand image at
    :math:`r_{\rm in}=1.04366` and exits at :math:`r_{\rm out}=1.09056`.
-   The orange point below gives this interval's contribution per radian.
+   These radii map to different points on the source limb, at
+   :math:`\phi=32.55^\circ` and :math:`196.91^\circ`. The orange point
+   below gives this interval's area per radian.
 
 Integrating the polar area element :math:`r\,dr` between those two
 radii gives :math:`(r_{\rm out}^2-r_{\rm in}^2)/2\simeq 0.05005` square Einstein
 radii per radian. Integrating the lower curve over angle **in radians**
 gives the area of this one image. Summing over every image gives the total
-area :math:`M_0`. For Cartesian strips the corresponding operation is to
-integrate the summed widths over the fixed coordinate.
+area :math:`M_0=\int_\Omega d^2z`.
 
-On the same cuts the CPU also accumulates a brightness-weighted area
-:math:`M_1=\int_{\rm images}\mu\,dA`. At 12 interior points per occupied
-interval, it maps the image point back to the star and evaluates
-:math:`\mu=\sqrt{1-|\mathcal L(z)-w_c|^2/\rho^2}`. The weight is one at
-the source centre and falls to zero at the limb.
+On the same cuts the CPU accumulates a second moment,
+:math:`M_1=\int_\Omega\mu(\mathcal L(z))\,d^2z`. At 12 interior points
+per occupied interval, it maps the image point back to :math:`w` and
+evaluates :math:`\mu(w)=\sqrt{1-|w-w_c|^2/\rho^2}`. This weight is one
+at the source centre and falls to zero at the limb.
 
 Across cuts, each occupied range starts with two panels of five cuts each.
 The CPU compares coarse and fine area estimates for both moments. Where
