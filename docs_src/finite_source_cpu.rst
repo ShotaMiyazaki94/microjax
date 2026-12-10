@@ -1,18 +1,21 @@
 How the CPU computes finite-source magnification
 ================================================
 
-The binary lens in the example below produces five images of a single
-star. A telescope that cannot resolve them measures their combined flux.
-The magnification :math:`A` is this flux divided by the flux the same star
-would have without the lens.
+The finite-source magnification :math:`A` is the combined flux of all
+images divided by the unlensed stellar flux. Where the magnification
+varies smoothly across the source, the CPU can use a hexadecapole
+expansion about its centre. When a full calculation is needed, the CPU
+traces the images of the stellar limb to locate the image regions. It
+then integrates surface brightness across their interiors, one strip or
+ray at a time.
 
 .. figure:: _static/finite_source_flow.svg
    :alt: A multipole test either returns an approximate magnification or sends the source to a full integration. The full calculation traces the limb images, chooses Cartesian or polar cuts, finds their boundaries, integrates two brightness moments and returns the flux ratio.
    :width: 550px
 
-   When the multipole estimate passes the checks, it supplies the light
-   curve value directly. Otherwise, follow the downward arrows to trace
-   and integrate the images. Binary and triple lenses use the same steps.
+   The CPU makes this decision for each position along a light curve.
+   The binary example below follows one of five images through the
+   integration shown on the downward branch.
 
 The lens equation and the flux ratio
 ------------------------------------
@@ -30,22 +33,27 @@ planes are in units of the angular Einstein radius of the total mass.
 The origin is the centre of mass of the first two lenses.
 
 Suppose the star occupies a disk :math:`S` of radius :math:`\rho`
-centred on :math:`w_c`. A point :math:`z` shows the star if
-:math:`|\mathcal L(z)-w_c|\leq\rho`. Call the union of these image
-regions :math:`\Omega`. Lensing preserves surface brightness, so the
-brightness at :math:`z` is just the source brightness :math:`I` evaluated
-at :math:`\mathcal L(z)`. Integrating over the images and over the
-unlensed disk gives the flux ratio
+centred on :math:`w_c`, with brightness :math:`I(w)` and unlensed flux
+:math:`F_{\rm source}=\int_S I(w)\,d^2w`. In the source plane, the
+finite-source magnification is the brightness-weighted mean of
+:math:`A_{\rm ps}(w)`, the sum of the unsigned magnifications of the
+images of a point source at :math:`w`. The lensed images occupy the
+region :math:`\Omega` of the image plane where
+:math:`|\mathcal L(z)-w_c|\leq\rho`. Conservation of surface brightness
+gives two equivalent expressions for the magnification.
 
 .. math::
 
-   A=\frac{F_{\rm images}}{F_{\rm source}}
-    =\frac{\displaystyle\int_\Omega I(\mathcal L(z))\,d^2z}
-           {\displaystyle\int_S I(w)\,d^2w}.
+   \begin{aligned}
+   A &= \frac{\displaystyle\int_S A_{\rm ps}(w)\,I(w)\,d^2w}{F_{\rm source}}
+        && \text{(source plane)} \\[4pt]
+     &= \frac{\displaystyle\int_\Omega I(\mathcal L(z))\,d^2z}{F_{\rm source}}
+        && \text{(image plane)} .
+   \end{aligned}
 
-For a uniform star the brightness cancels. Measuring :math:`A` then
-amounts to adding up the areas of the images and dividing by the area
-of the source disk, :math:`\pi\rho^2`.
+The multipole expansion approximates the first integral. The full solver
+evaluates the second. For a uniform star this reduces to adding the
+image areas and dividing by the area of the source, :math:`\pi\rho^2`.
 
 1. Test the multipole approximation
 -----------------------------------
@@ -66,9 +74,9 @@ proximity checks allow the approximation. The value returned includes
 the requested limb darkening.
 
 Take a binary with separation :math:`s=1` and mass ratio
-:math:`q=M_2/M_1=0.3`. The table shows the same star at two positions,
-with radius :math:`\rho=0.05` and linear limb-darkening coefficient
-:math:`u_1=0.5`.
+:math:`q=\epsilon_2/\epsilon_1=0.3`. The table shows the same star at
+two positions, with radius :math:`\rho=0.05` and linear limb-darkening
+coefficient :math:`u_1=0.5`.
 
 .. list-table::
    :header-rows: 1
@@ -89,10 +97,12 @@ with radius :math:`\rho=0.05` and linear limb-darkening coefficient
 
 At the second position in the table, start on the right-hand edge of the
 star. The source coordinate there is :math:`w_c+\rho=-0.01+0.04i`.
-The five orange points in the image plane all map back to this one point.
+The five marked points in the image plane all map back to this one point.
+The whole disk lies on the five-image side of the caustic, but its
+nearest limb is only :math:`0.13\,\rho` from the fold.
 
 .. figure:: _static/finite_source_images.png
-   :alt: A marked point on the circular source has five images. Three lie on arcs to the left, above and below the origin. Insets enlarge the two compact images near the positive real axis fourfold. A dashed ray at 200 degrees crosses the left arc.
+   :alt: A caustic passes just outside the upper-left limb of the source disk. A marked point on the disk has five images. Three lie on arcs and two compact images appear in fourfold enlargements. A 200-degree ray crosses the left arc.
    :width: 100%
 
    Both panels use the same brightness scale. At :math:`u_1=0.5` the
@@ -113,9 +123,10 @@ Both coordinates of :math:`z` are unknown. Eliminating :math:`\bar z`
 gives a polynomial of degree five for a binary or ten for a triple.
 The solver checks the roots against the original lens equation and uses
 the roots at one phase as starting values at the next. All five images
-in the figure persist for a full turn around the limb. If the limb
-crosses a fold, the image count changes by two. The trace records the
-break for a separate calculation of where the branches meet.
+in the figure persist for a full turn around the limb. When a star
+straddles a fold of a binary-lens caustic, some limb points have three
+images and others have five. At each crossing the solver uses the break
+in the trace to locate the critical point where the extra pair meets.
 
 3. Choose how to slice the images
 ---------------------------------
@@ -135,23 +146,21 @@ through the same computed outline.
    origin. The dashed rays just touch the ends of the arc.
 
 The CPU chooses one set of cuts for all the images at a source position.
-Cartesian strips run along :math:`y` by default. If only the minimum
-number of images is present (three for a binary, four for a triple),
-the solver also checks the :math:`y` projection. A closed outline has
-paired turning points in either projection. The solver favours an even
-count, then the count closest to two turns per image. This can lead it to
-hold :math:`y` fixed and solve for :math:`x`.
+Small changes in image angle favour Cartesian strips. In this example,
+the tangential distances between successive limb points, summed over all
+five outlines, are about 6.5 times the radial distances. The CPU selects
+polar rays. Each ray measures the thin dimension of the long arc, while
+changing :math:`\theta` takes the integral along its length.
 
-Small changes in image angle favour Cartesian strips. For closed
-outlines the solver looks for missed turns and compares angular motion
-with gaps in the :math:`x` and :math:`y` projections. In this binary,
-the tangential distances between successive limb points, summed over
-all five outlines, are about 6.5 times the radial distances. The solver
-chooses polar cuts, which cross the thin dimension of the long arc.
-A fold where the count rises from the minimum by two has a separate
-test. Polar cuts require predominantly tangential motion and an
-appreciable angular step, and the solver compares that motion with
-the spacing of the points in :math:`x`.
+For closed outlines, the choice depends on how well the limb samples
+resolve angular motion and turning points in the Cartesian projections.
+The usual Cartesian cut fixes :math:`x`. When the minimum image count
+persists (three for a binary, four for a triple), the CPU can swap the
+axes. It favours the projection with an even number of turns, then the
+count closest to two per image. A fold where one extra pair appears above
+the minimum count has a separate test. Polar cuts require predominantly
+tangential motion, an appreciable angular step, and sufficient angular
+motion relative to the gaps in the :math:`x` projection.
 
 4. Locate the limits of each image
 ----------------------------------
@@ -280,7 +289,10 @@ Combining the two image integrals and dividing by the unlensed flux gives
 The five images have :math:`M_0=0.08023814` and :math:`M_1=0.05244466`.
 At :math:`u_1=0.5` their combined flux is :math:`(M_0+M_1)/2=0.0663414`.
 The unlensed flux is :math:`0.00654498`, giving **a magnification of
-10.1362**. A uniform star with the same radius and position gives
+10.1362**. A direct brightness-weighted average of :math:`A_{\rm ps}`
+over the source disk gives the same value to the digits shown.
+
+A uniform star with the same radius and position gives
 :math:`10.2162`. The image-area average :math:`M_1/M_0=0.6536` is slightly
 below the unlensed value of :math:`2/3`. For this source position the lens
 gives extra weight to the outer part of the star, where limb darkening
