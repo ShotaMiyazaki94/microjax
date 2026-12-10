@@ -97,18 +97,19 @@ coefficient :math:`u_1=0.5`.
 
 At the second position in the table, start on the right-hand edge of the
 star. The source coordinate there is :math:`w_c+\rho=-0.01+0.04i`.
-The five marked points in the image plane all map back to this one point.
+The five filled blue points in the image plane all map back to it.
 The whole disk lies on the five-image side of the caustic, but its
 nearest limb is only :math:`0.13\,\rho` from the fold.
 
 .. figure:: _static/finite_source_images.png
-   :alt: A caustic passes just outside the upper-left limb of the source disk. A marked point on the disk has five images. Three lie on arcs and two compact images appear in fourfold enlargements. A 200-degree ray crosses the left arc.
+   :alt: A caustic passes just outside the source disk. Open circles mark sampled points on the limb and their images along the left arc. A filled point on the limb has five marked images. Insets enlarge the two smallest images.
    :width: 100%
 
-   Both panels use the same brightness scale. At :math:`u_1=0.5` the
-   limb is half as bright as the centre. The source panel is enlarged
-   relative to the image plane. The insets show the two smallest images
-   at four times the main panel's scale.
+   The circles on the source rim and the left arc show every fourteenth
+   point of the 112-point limb trace. The filled blue marker picks out
+   :math:`\phi=0` and all five of its images. Both panels use the same
+   brightness scale. The source panel is enlarged, and the insets show
+   the two smallest images at four times the image panel's scale.
 
 The crosses mark lenses at :math:`-3/13` and :math:`10/13` with mass
 fractions :math:`10/13` and :math:`3/13`, respectively. Keeping the
@@ -119,7 +120,8 @@ around the source limb. At each phase it solves
 
    \mathcal L(z)=w_c+\rho e^{i\phi}.
 
-Both coordinates of :math:`z` are unknown. Eliminating :math:`\bar z`
+Both coordinates of :math:`z` are unknown in the limb solve.
+Eliminating :math:`\bar z`
 gives a polynomial of degree five for a binary or ten for a triple.
 The solver checks the roots against the original lens equation and uses
 the roots at one phase as starting values at the next. All five images
@@ -205,6 +207,8 @@ if :math:`H_\theta` is negative at its midpoint.
    of :math:`\rho`. Below the dashed line the ray maps inside the star.
    The two crossings are at different phases on the source limb,
    :math:`\phi=32.55^\circ` on entry and :math:`196.91^\circ` on exit.
+   Both fall between the original limb samples. The solver obtains each
+   crossing from the boundary equation on this ray.
 
 Here the two roots are :math:`r_{\rm in}=1.04366` and
 :math:`r_{\rm out}=1.09056`. Their midpoint, :math:`r=1.06711`, maps
@@ -241,45 +245,84 @@ brightness along these segments and then over angle gives the lensed flux
      \left[\sum_k\int_{r_k^-(\theta)}^{r_k^+(\theta)}
         I(\mathcal L(r e^{i\theta}))\,r\,dr\right]d\theta.
 
-For vertical Cartesian cuts the area element is :math:`dy\,dx`. The
-inner integral runs from the lower to the upper boundary height and the
-outer integral runs over :math:`x`.
+Along one cut
+~~~~~~~~~~~~~
+
+At a fixed angle the CPU evaluates the two terms of the linear
+limb-darkening law. The surface brightness at :math:`w`, in units of the
+central brightness :math:`I_c`, is
+
+.. math::
+
+   \frac{I(w)}{I_c}=(1-u_1)+u_1\mu(w), \qquad
+   \mu(w)=\sqrt{1-\frac{|w-w_c|^2}{\rho^2}}.
+
+For a uniform disk the radial integral follows directly from the
+boundary radii. On the :math:`200^\circ` cut it gives
+:math:`(r_{\rm out}^2-r_{\rm in}^2)/2\simeq 0.05005` square Einstein radii
+per radian.
+
+For the second term the CPU integrates :math:`\mu(w_\theta(r))\,r\,dr`
+over the same interval. It maps 12 interior radii to the source plane,
+evaluates :math:`\mu` at each mapped position, and combines the values
+with a Gauss–Jacobi quadrature rule. The rule accounts for the
+square-root behaviour of :math:`\mu` at an ordinary limb crossing.
+
+.. figure:: _static/finite_source_limb_darkening.png
+   :alt: Brightness along the 200-degree image cut. Open circles mark the two limb crossings at half the central brightness. Twelve filled points sample the brighter stellar interior between them.
+   :width: 520px
+
+   The open circles mark the two limb crossings. At :math:`u_1=0.5`
+   their brightness is half the central value. The curve peaks just
+   below :math:`I_c` because this ray misses the centre of the star.
+   The 12 filled points sample radius within the image. The 112 limb
+   points in step 2 sample phase around the edge of the source.
+
+For this ray the :math:`\mu`-weighted area per radian is :math:`0.03895`.
+At :math:`u_1=0.5` the two terms have equal weight, giving a flux per
+radian of :math:`(0.05005+0.03895)/2=0.04450` in units of :math:`I_c`.
+For a vertical Cartesian cut the same calculation uses the width
+:math:`y_+-y_-` and the integral of :math:`\mu(\mathcal L(x+iy))\,dy`
+over that width.
+
+Across cuts
+~~~~~~~~~~~
+
+Integrating the two contributions over :math:`\theta` in radians gives
+the total image area :math:`M_0=\int_\Omega d^2z` and the weighted area
+:math:`M_1=\int_\Omega\mu(\mathcal L(z))\,d^2z`. For vertical Cartesian
+cuts the outer variable is :math:`x`.
 
 .. figure:: _static/finite_source_arc.png
-   :alt: Entry and exit radii coincide at 175.55 and 225.88 degrees. At 200 degrees the arc extends from radius 1.04366 to 1.09056. The lower panel gives the corresponding image area per radian.
+   :alt: Entry and exit radii meet at the two tangent angles. The lower panel shows the arc's flux per radian for a uniform star and a limb-darkened star with the same central brightness. At 200 degrees the two curves give 0.05005 and 0.04450.
    :width: 100%
 
-   The two curves in the upper panel give the arc's entry and exit radii
-   as :math:`\theta` varies. The marked pair is the :math:`200^\circ`
-   cut. The lower panel shows how much area each cut contributes per radian.
+   The top panel follows the two boundary radii of the left arc. Below,
+   each curve gives the arc's flux per radian at the same central
+   brightness :math:`I_c=1`. Integrating the uniform curve gives the
+   arc's area, :math:`0.03338` square Einstein radii, about 42% of the
+   combined area of the five images.
 
-For the area alone, the radial integral can be done exactly. At
-:math:`200^\circ` it gives :math:`(r_{\rm out}^2-r_{\rm in}^2)/2
-\simeq 0.05005` square Einstein radii per radian. Integrating the lower
-curve over angle in radians gives :math:`0.03338` square Einstein radii for
-this arc, about 42% of the total image area :math:`M_0=\int_\Omega d^2z`.
-
-For linear limb darkening the integrator also needs
-:math:`M_1=\int_\Omega\mu(\mathcal L(z))\,d^2z`, where
-:math:`\mu(w)=\sqrt{1-|w-w_c|^2/\rho^2}`. Along each segment it evaluates
-:math:`\mu` at 12 interior points, mapping each one back to the source.
-Thus a patch near the bright centre of the star contributes more to
-:math:`M_1` per unit image area than a patch near the limb.
-
-The number of cuts varies with the shape of the images. Each occupied
-angular range starts with two panels of five rays each. The panel with
-the largest discrepancy between coarse and fine estimates gets six more
-rays. If it needs further refinement, it splits in two. Both moments use
-the same rays. Refinement stops when the relative discrepancy for each
-moment is at most :math:`10^{-4}` on two successive checks, or the
-remaining budget cannot cover another refinement.
+Adaptive Gauss–Kronrod quadrature gives the outer integral as a weighted
+sum over cuts. The solver splits each occupied angular interval into two
+panels and samples five Gauss–Legendre nodes per panel. A sine-squared
+change of variable places rays closer
+to the ends of the interval, where image boundaries can meet. Where
+coarse and fine estimates disagree most, the solver adds six rays to
+form an eleven-point Kronrod estimate. If that panel needs further
+refinement, the solver bisects it. Both moments share the rays.
+Refinement stops when each moment's estimated relative discrepancy
+is at most :math:`10^{-4}` on two successive checks, or the remaining
+budget cannot cover another refinement.
 
 6. Normalize the flux
 ---------------------
 
-In units of the central surface brightness the linear profile is
-:math:`I(w)=(1-u_1)+u_1\mu(w)`. On the unlensed disk the mean of
-:math:`\mu` is :math:`2/3`, so the mean brightness is :math:`1-u_1/3`.
+For a given lens and source disk, the same two moments apply at every
+:math:`u_1`. The integrated image flux is
+:math:`F_{\rm images}/I_c=(1-u_1)M_0+u_1M_1`. On the unlensed disk the
+mean of :math:`\mu` is :math:`2/3`, so the mean brightness in units of
+:math:`I_c` is :math:`1-u_1/3`.
 Combining the two image integrals and dividing by the unlensed flux gives
 
 .. math::
