@@ -89,10 +89,9 @@ and solves for **both image coordinates**.
    images on the left arc. Both planes use the same brightness scale.
    The two smallest images are enlarged in the insets.
 
-Here the whole disk lies on the five-image side of the fold, so each
-outline closes after one turn. If the limb crosses the caustic, only
-part of it has the extra image pair, as illustrated in
-:ref:`finite-source-fold`.
+Here all five images persist for a full turn around the limb. A change
+in image count during the trace supplies :ref:`additional integration
+limits at a fold <finite-source-fold>`.
 
 3. Choose how to slice the images
 ---------------------------------
@@ -132,12 +131,44 @@ to refine each tangent. An arc tip can fall between sampled limb points,
 and its refined angle tells the integrator where to start or stop
 placing rays.
 
+.. _when-the-limb-crosses-a-fold:
+.. _finite-source-fold:
+
+Splitting the angular integral at a fold
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Move the same star until a small part of its disk lies on the
+five-image side of a fold. The CPU now records a change from three
+images to five and back as it traces the limb. At each change,
+the ends of the extra two tracks give starting positions for a solve
+in the image plane. The solver finds the point :math:`z_f` on the
+critical curve (:math:`\det D\mathcal L(z_f)=0`) that maps to the
+stellar limb (:math:`|\mathcal L(z_f)-w_c|=\rho`).
+
+.. figure:: _static/finite_source_fold.png
+   :alt: Open circles mark source-limb samples with five images between caustic crossings A and B. On the plot of image radius against ray angle, the corresponding critical points are on the outline of the extra pair. Vertical dotted lines pass through the shaded images at those angles.
+   :width: 100%
+
+   Open circles show sampled limb points with five images. A and B
+   mark the refined crossings in both planes. On the right, a vertical
+   line is one ray at fixed :math:`\theta`. Its length inside the
+   shaded region gives the radial thickness of the fold images.
+
+The CPU selects polar cuts for this source. It adds the image angles
+:math:`\theta_f=\arg z_f` of A and B to the tangent angles that
+divide the outer integral. Both dotted
+lines pass through illuminated area. Within each occupied angular
+interval the CPU finds the illuminated radial segments on each ray.
+Both images of the pair contribute positive area to the same brightness
+integral as the three persistent images.
+
 Intersections on one ray
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-Take the :math:`200^\circ` cut as an example. Hold :math:`\theta`
-fixed **in the image plane** and vary :math:`r\geq 0`. Substitution
-in the lens equation gives the path of that ray in the source plane.
+Return to the :math:`200^\circ` cut of the original five-image example.
+Hold :math:`\theta` fixed **in the image plane** and vary
+:math:`r\geq 0`. Substitution in the lens equation gives the path of
+that ray in the source plane.
 
 .. math::
 
@@ -244,33 +275,6 @@ plotted units. Dividing by the unlensed flux of :math:`0.006545` gives
 gives **10.22**. Here the lens preferentially magnifies the outer
 part of the star, where limb darkening reduces the brightness.
 
-.. _finite-source-fold:
-
-When the limb crosses a fold
-----------------------------
-
-Move the star slightly towards the fold, keeping its radius and the
-binary fixed. Part of the limb now has five images and part has three.
-As a limb point approaches the fold from the five-image side, two of
-its images approach one another. They meet on the critical curve in
-the image plane.
-
-.. figure:: _static/finite_source_fold.png
-   :alt: A source disk straddles a fold caustic. The source limb has three images on one side and five on the other. An image-plane close-up shows the two opposite-parity branches meeting at the critical point corresponding to the marked crossing.
-   :width: 100%
-
-   Follow the open circle on the stellar limb towards the filled
-   diamond. On the right, two of its five images approach the same
-   critical point from opposite sides of the critical curve. The other
-   three persist. The open diamond marks the second limb crossing.
-
-The change from five images to three brackets the crossing on the
-stellar limb. The solver refines the corresponding point on the
-critical curve, where the lens-map Jacobian has zero determinant.
-Its *image-plane* angle divides the polar integral at the fold. If
-an extra pair falls between sampled phases, rejected roots can supply
-starting points for a separate search.
-
 Numerical details
 -----------------
 
@@ -283,6 +287,15 @@ denominators in :math:`H_\theta=0` instead gives a *real* polynomial
 (degree six or eight). The solver refines real candidates against
 the lens map. At an ordinary ray tangency the two equations are
 :math:`H_\theta=0` and :math:`\partial H_\theta/\partial r=0`.
+
+**Following a fold in the code.** In ``support_events.py``,
+``_observed_critical_events`` refines the critical positions seeded by
+the trace. A separate probe uses rejected roots to look for a pair
+between sampled phases. In ``polar.py``, ``_angular_support_cells_from_events``
+turns the event positions into angular intervals. An interval containing
+a traced limb point is kept. Otherwise the CPU tests its midpoint ray
+for an illuminated segment. With Cartesian cuts the corresponding
+boundary is the projection of :math:`z_f` onto the outer strip axis.
 
 **Choice of cuts.** For closed outlines the CPU checks for poorly
 sampled turns and gaps in the Cartesian projections. When only the
@@ -304,8 +317,8 @@ checks or the remaining budget cannot cover another refinement.
 Reproduce the binary example
 ----------------------------
 
-The first position uses the multipole expansion. The second is the
-five-image example shown in steps 2–6.
+The three positions use the same lens, stellar radius, and brightness
+profile.
 
 .. code-block:: python
 
@@ -316,12 +329,13 @@ five-image example shown in steps 2–6.
    import microjax as mj
 
    mag = mj.make_mag_binary(backend="cpu")
-   w = jnp.array([1.0 + 1.0j, -0.06 + 0.04j])
+   w = jnp.array([
+       1.0 + 1.0j,          # Multipole approximation
+       -0.06 + 0.04j,       # Five images around the entire limb
+       -0.172 - 0.0528j,    # Two limb crossings of a fold
+   ])
    A = mag(w, rho=0.05, s=1.0, q=0.3, u1=0.5)
-   print([round(float(a), 4) for a in A])  # [1.1285, 10.1362]
-
-For the fold-crossing geometry, set the source centre to
-:math:`-0.075+0.045i`.
+   print([round(float(a), 2) for a in A])  # [1.13, 10.14, 6.25]
 
 See the :ref:`lens coordinate convention <lens-coordinates>` for the
 triple-lens parameters and :doc:`benchmarks` for accuracy and timing
