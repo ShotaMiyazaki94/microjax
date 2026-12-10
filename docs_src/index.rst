@@ -29,6 +29,7 @@ scripts are in :doc:`examples/index`.
    :maxdepth: 1
 
    usage
+   finite_source_cpu
    autodiff
    inference
    examples/index
