@@ -6,7 +6,8 @@
     Yes returns the estimated magnification. No leads down to the full integral.
     Trace the source limb and choose one coordinate system for all images.
     Cartesian strips fix x and solve for y, or swap the axes. Polar rays fix θ
-    and solve for r. Locate image boundaries, integrate area and limb darkening,
+    and solve for r. One real equation gives the boundary crossings on each
+    cut. Integrate area and limb darkening,
     then return the total image flux divided by the unlensed source flux.
   </desc>
   <defs>
@@ -45,7 +46,7 @@
 
   <rect class="process" x="5" y="153" width="382" height="50"/>
   <text x="196" y="175" class="heading">2. Trace the source limb</text>
-  <text x="196" y="195" class="detail">Find all images <tspan class="math">z</tspan> of each limb point <tspan class="math">w</tspan></text>
+  <text x="196" y="195" class="detail">Find all images <tspan class="math">(x, y)</tspan> of each limb point</text>
   <path class="arrow" d="M196 203V218"/>
 
   <rect class="process" x="5" y="220" width="382" height="83"/>
@@ -59,7 +60,7 @@
 
   <rect class="process" x="5" y="319" width="382" height="49"/>
   <text x="196" y="341" class="heading">4. Locate the image boundaries</text>
-  <text x="196" y="361" class="detail">Find where each cut enters and leaves</text>
+  <text x="196" y="361" class="detail">Solve one real equation per cut</text>
   <path class="arrow" d="M196 368V383"/>
 
   <rect class="process" x="5" y="385" width="382" height="49"/>

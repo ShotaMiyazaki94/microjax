@@ -9,7 +9,7 @@ of the stellar limb, cuts the images into strips, and adds up the light
 in those strips.
 
 .. figure:: _static/finite_source_flow.svg
-   :alt: If the multipole checks pass, return the approximate magnification. Otherwise trace the stellar limb, select Cartesian or polar cuts, find their intersections with the image boundaries, integrate the light along and across the cuts, and divide by the unlensed flux.
+   :alt: If the multipole checks pass, return the approximate magnification. Otherwise find both image coordinates for each sampled limb point. Choose Cartesian or polar cuts and solve for one real coordinate along each cut to find its boundary crossings. Integrate the light along and across the cuts and divide by the unlensed flux.
    :width: 550px
 
    The CPU makes this decision at each source position. The example on
@@ -96,10 +96,11 @@ limits at a fold <finite-source-fold>`.
 3. Choose how to slice the images
 ---------------------------------
 
-A vertical strip measures the height of the left arc at a fixed
-:math:`x`. A ray from the origin measures its radial thickness at
-a fixed image angle :math:`\theta`. Either family of cuts covers the
-same area.
+Choosing a cut fixes one of the two image coordinates. On a vertical
+line at fixed :math:`x`, the CPU solves for the heights :math:`y` that
+map to the stellar limb. On a ray at fixed :math:`\theta`, it solves
+for the radii :math:`r` that do so. In either case the boundary solve
+has **one real unknown**.
 
 .. figure:: _static/finite_source_slices.png
    :alt: A vertical line at fixed x and a ray at 200 degrees cut the same arc. Open circles delimit the part inside the image. Two dashed rays touch the ends of the arc.
@@ -176,17 +177,18 @@ that ray in the source plane.
      = r e^{i\theta} -
        \sum_{j=1}^N\frac{\epsilon_j}{r e^{-i\theta}-\bar z_j}.
 
-Let :math:`d(r)=|w_\theta(r)-w_c|` be the distance from the source
-centre. The ray crosses an image boundary where :math:`d(r)=\rho`.
-The only unknown is now the **radius**.
+During the limb trace the source phase :math:`\phi` was given. Here
+the ray can meet the image of *any* limb point. Taking the squared
+modulus of :math:`w_\theta(r)-w_c=\rho e^{i\phi}` eliminates
+:math:`\phi` and gives one real equation for :math:`r`.
 
 .. math::
 
    H_\theta(r)=|w_\theta(r)-w_c|^2-\rho^2=0.
 
-The two crossings generally map to different source phases :math:`\phi`.
-The solver finds their radii directly on this ray. It sorts the physical
-roots and tests each interval at its midpoint. Where :math:`H_\theta<0`,
+The entry and exit radii generally map to different points on the
+stellar limb. The CPU sorts the physical roots and tests each interval
+at its midpoint. Where :math:`H_\theta<0`,
 the ray maps inside the star and the interval contributes light.
 A ray crossing several images can contribute several such intervals.
 
@@ -214,9 +216,9 @@ linear limb-darkening coefficient.
    :width: 510px
 
    Read down at the same radius on the :math:`200^\circ` cut. At either
-   crossing the distance from the source centre is one stellar radius
-   and the brightness is :math:`I_c/2` for :math:`u_1=0.5`. Each filled
-   blue point samples the brightness *between* the crossings.
+   crossing the mapped distance :math:`d(r)=|w_\theta(r)-w_c|` equals
+   :math:`\rho`, and the brightness is :math:`I_c/2` for :math:`u_1=0.5`.
+   Each filled blue point samples the brightness *between* the crossings.
 
 Two rays separated by :math:`d\theta` are a distance :math:`r\,d\theta`
 apart at radius :math:`r`, so the area element is :math:`r\,dr\,d\theta`.
