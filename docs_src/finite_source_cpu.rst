@@ -156,32 +156,68 @@ the spacing of the points in :math:`x`.
 4. Locate the limits of each image
 ----------------------------------
 
-The trace gives an estimate of the angles at which the arc begins and
-ends. Along a ray :math:`z=r e^{i\theta}`, the source limb is defined by
-the zeros of
+Intersections on one ray
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Take the :math:`200^\circ` ray in the preceding figure. Its angle
+:math:`\theta` is fixed in the **image plane**. As the radius :math:`r`
+increases, the image position :math:`z=r e^{i\theta}` moves along a
+straight line. Substituting this position into the lens equation gives
+the curve traced by the point in the **source plane**.
 
 .. math::
 
-   H_\theta(r)=|\mathcal L(r e^{i\theta})-w_c|^2-\rho^2.
+   w_\theta(r)=\mathcal L(r e^{i\theta})
+     = r e^{i\theta} -
+       \sum_{j=1}^N\frac{\epsilon_j}{r e^{-i\theta}-\bar z_j}.
 
-Where the ray just touches the arc, its entry and exit radii coincide.
-This gives two equations, :math:`H_\theta(r)=0` and
-:math:`\partial H_\theta(r)/\partial r=0`, for the two unknowns :math:`r`
-and :math:`\theta`. For the arc in the figure the tangent directions are
-:math:`175.55^\circ` and :math:`225.88^\circ`. Even a narrow arc can
-receive integration points once its angular limits are known.
+The ray enters or leaves an image where that curve crosses the stellar
+limb. Each crossing can have its own source phase :math:`\phi`, but all
+limb points satisfy :math:`|w-w_c|=\rho`. The only unknown in the
+boundary equation is the **radius** :math:`r\geq0`.
+
+.. math::
+
+   H_\theta(r)=|w_\theta(r)-w_c|^2-\rho^2=0.
+
+Writing :math:`w_\theta(r)-w_c=P(r)/D(r)` with a common denominator, the
+CPU forms the real polynomial :math:`|P(r)|^2-\rho^2|D(r)|^2`. It has
+degree six for a binary and eight for a triple. The solver obtains the
+roots from the eigenvalues of the polynomial's companion matrix and
+refines real candidates using the lens map. It sorts the finite,
+nonnegative real radii along the ray. A segment lies inside the image
+if :math:`H_\theta` is negative at its midpoint.
+
+.. figure:: _static/finite_source_fixed_ray.png
+   :alt: On the 200-degree ray the mapped distance from the source centre falls below one source radius at r = 1.04366 and rises above it at r = 1.09056. The interval between these crossings is inside the image.
+   :width: 520px
+
+   The curve gives the distance :math:`d(r)=|w_\theta(r)-w_c|` in units
+   of :math:`\rho`. Below the dashed line the ray maps inside the star.
+   The two crossings are at different phases on the source limb,
+   :math:`\phi=32.55^\circ` on entry and :math:`196.91^\circ` on exit.
+
+Here the two roots are :math:`r_{\rm in}=1.04366` and
+:math:`r_{\rm out}=1.09056`. Their midpoint, :math:`r=1.06711`, maps
+just :math:`0.00672` from the source centre, about :math:`0.134` of the
+stellar radius. This ray contributes one interval to the flux integral.
+A ray that cuts several images can contribute several intervals.
+
+Angular limits of the arc
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Before placing the integration rays, the CPU uses the limb trace to find
+which angles reach the arc. At a tangent the entry and exit radii
+coincide. Both :math:`H_\theta(r)=0` and
+:math:`\partial H_\theta(r)/\partial r=0` hold there, allowing the solver
+to refine both :math:`r` and :math:`\theta`. The two tangent directions
+for this arc are :math:`175.55^\circ` and :math:`225.88^\circ`.
 
 The solver divides the angular range at tangencies and, when the source
 limb crosses a caustic, at the directions where image branches meet. It
 keeps intervals containing a traced point and tests the others with a ray
 at their midpoint. A pair of images that appears and disappears between
 two samples of the source limb can still escape detection.
-
-On an individual ray, :math:`\theta` is fixed. Only :math:`r\geq0` is
-unknown. The solver finds the roots of :math:`H_\theta(r)=0`, sorts them,
-and tests the intervals between them. Where :math:`H_\theta(r)<0` the
-point maps inside the star. Each such segment contributes flux, including
-when a ray intersects more than one image.
 
 5. Integrate area and brightness
 --------------------------------
@@ -204,9 +240,9 @@ outer integral runs over :math:`x`.
    :alt: Entry and exit radii coincide at 175.55 and 225.88 degrees. At 200 degrees the arc extends from radius 1.04366 to 1.09056. The lower panel gives the corresponding image area per radian.
    :width: 100%
 
-   The highlighted radii at :math:`\theta=200^\circ` both map to the
-   source limb. The entry point comes from source phase
-   :math:`\phi=32.55^\circ` and the exit point from :math:`196.91^\circ`.
+   The two curves in the upper panel give the arc's entry and exit radii
+   as :math:`\theta` varies. The marked pair is the :math:`200^\circ`
+   cut. The lower panel shows how much area each cut contributes per radian.
 
 For the area alone, the radial integral can be done exactly. At
 :math:`200^\circ` it gives :math:`(r_{\rm out}^2-r_{\rm in}^2)/2
