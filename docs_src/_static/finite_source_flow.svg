@@ -59,12 +59,12 @@
 
   <rect class="process" x="5" y="319" width="382" height="49"/>
   <text x="196" y="341" class="heading">4. Locate the image boundaries</text>
-  <text x="196" y="361" class="detail">Find tangencies, entries and exits</text>
+  <text x="196" y="361" class="detail">Find where each cut enters and leaves</text>
   <path class="arrow" d="M196 368V383"/>
 
   <rect class="process" x="5" y="385" width="382" height="49"/>
   <text x="196" y="407" class="heading">5. Integrate area and brightness</text>
-  <text x="196" y="427" class="detail">Total image area and limb-darkening moment</text>
+  <text x="196" y="427" class="detail">Sum the light along each cut, then across cuts</text>
   <path class="arrow" d="M196 434V449"/>
 
   <rect class="output" x="5" y="451" width="382" height="59"/>
