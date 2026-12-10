@@ -29,10 +29,15 @@ scripts are in :doc:`examples/index`.
    :maxdepth: 1
 
    usage
-   finite_source_cpu
    autodiff
    inference
    examples/index
+
+.. toctree::
+   :caption: Numerical methods
+   :maxdepth: 1
+
+   finite_source_cpu
 
 .. toctree::
    :caption: Reference
