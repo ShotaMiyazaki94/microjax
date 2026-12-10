@@ -8,11 +8,10 @@ from .line_roots import line_level_set_coefficients, physical_line_level_set_roo
 from .projection_moments import (
     integrate_adaptive_moments,
     limb_darkening_mu,
-    magnification_from_moments,
     profile_quadrature,
 )
-from .result import CpuMagnificationResult, INVALID_ROOTS, NONFINITE
-from .angular_moment import ANGULAR_MOMENT_TOPOLOGY
+from .projection_support import _cartesian_support_cells_from_events
+from .result import ANGULAR_MOMENT_TOPOLOGY, INVALID_ROOTS
 
 
 def _strip_profile_moments(abscissa, w_center, rho, *, lens, axis):
@@ -45,16 +44,14 @@ def _strip_profile_moments(abscissa, w_center, rho, *, lens, axis):
     return jnp.stack((uniform, profile), axis=-1), invalid
 
 
-def _mag_limb_dark_cartesian_impl(w_center, rho, *, lens, u1, axis, support):
-    """Integrate one traced Cartesian support with the shared bounded allocator."""
-    cells, active, topology_uncertain = support
+def integrate_cartesian_images(w_center, rho, *, lens, trace, axis, topology_uncertain):
+    """Find the occupied strips and integrate their uniform and limb-darkening moments."""
+    cells, active, topology_uncertain = _cartesian_support_cells_from_events(
+        w_center, rho, lens=lens, trace=trace, axis=axis, topology_uncertain=topology_uncertain
+    )
     integral = integrate_adaptive_moments(
         lambda x: _strip_profile_moments(x, w_center, rho, lens=lens, axis=axis), cells, active
     )
-    magnification = magnification_from_moments(integral.value, rho, u1)
-    status = (
-        jnp.where(topology_uncertain, jnp.int32(ANGULAR_MOMENT_TOPOLOGY), jnp.int32(0))
-        | jnp.where(integral.status == 0, jnp.int32(0), jnp.int32(INVALID_ROOTS))
-        | jnp.where(jnp.isfinite(magnification), jnp.int32(0), jnp.int32(NONFINITE))
-    )
-    return CpuMagnificationResult(magnification, status)
+    status = jnp.where(topology_uncertain, jnp.int32(ANGULAR_MOMENT_TOPOLOGY), jnp.int32(0))
+    status |= jnp.where(integral.status == 0, jnp.int32(0), jnp.int32(INVALID_ROOTS))
+    return integral.value, status

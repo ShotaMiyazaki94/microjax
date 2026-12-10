@@ -7,15 +7,14 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from .angular_limb_dark import _mag_limb_dark_angular_moment_from_support
-from .angular_projection_support import _angular_support_cells_from_events
-from .cartesian_limb_dark import _mag_limb_dark_cartesian_impl
-from .projection_support import _cartesian_support_cells_from_events
+from .angular_limb_dark import integrate_polar_images
+from .cartesian_limb_dark import integrate_cartesian_images
+from .projection_moments import magnification_from_moments
+from .result import CpuMagnificationResult, NONFINITE, ONE_SHOT_UNRESOLVED_GEOMETRY
 from .support import trace_source_limb_record
 from .lens import binary_lens
 
 Array = jnp.ndarray
-ONE_SHOT_UNRESOLVED_GEOMETRY = 1 << 22
 
 
 class OneShotState(NamedTuple):
@@ -23,11 +22,11 @@ class OneShotState(NamedTuple):
 
     topology_uncertain: Array
     limb_topology: Array
-    ghost_residual_ratio: Array
     polar_conditioning: Array
     maximum_angular_step: Array
     active_images_min: Array
     active_images_max: Array
+    status: Array
 
 
 def _trace_state(
@@ -74,15 +73,24 @@ def _trace_state(
     radial_motion = jnp.sum(jnp.where(outgoing_edge_active, trace.radial_step, 0.0))
     motion_floor = 128.0 * jnp.finfo(w_center.real.dtype).eps
     polar_conditioning = tangential_motion / jnp.maximum(radial_motion, motion_floor)
-    state = OneShotState(
-        topology,
-        limb_topology,
-        ghost / jnp.maximum(rho, jnp.finfo(rho.dtype).tiny),
-        polar_conditioning,
-        jnp.max(jnp.where(outgoing_edge_active, angular_step, 0.0)),
-        jnp.min(image_counts),
-        jnp.max(image_counts),
+    ghost_ratio = ghost / jnp.maximum(rho, jnp.finfo(rho.dtype).tiny)
+    maximum_angular_step = jnp.max(jnp.where(outgoing_edge_active, angular_step, 0.0))
+    fewest, most = jnp.min(image_counts), jnp.max(image_counts)
+    trace_valid = (
+        ~invalid_count
+        & (~topology | jnp.isfinite(ghost_ratio))
+        & jnp.isfinite(polar_conditioning)
+        & jnp.isfinite(maximum_angular_step)
     )
+    buried_unresolved = (
+        (fewest == minimum_images)
+        & (most == minimum_images)
+        & (ghost_ratio >= 100.0)
+        & (ghost_ratio < 1000.0)
+        & (polar_conditioning >= 1000.0)
+    )
+    status = jnp.where(trace_valid & ~buried_unresolved, jnp.int32(0), jnp.int32(ONE_SHOT_UNRESOLVED_GEOMETRY))
+    state = OneShotState(topology, limb_topology, polar_conditioning, maximum_angular_step, fewest, most, status)
     return trace, state
 
 
@@ -167,64 +175,18 @@ def mag_cpu_one_shot(w_center, rho, *, lens, u1=0.0):
     trace, state = _trace_state(w_center, rho, lens=lens, n_limb=112)
     axis, use_polar = _select_chart(trace, state, w_center)
 
-    def cartesian(_):
-        support = _cartesian_support_cells_from_events(
-            w_center,
-            rho,
-            lens=lens,
-            trace=trace,
-            axis=axis,
-            topology_uncertain=state.topology_uncertain,
-        )
-        return _mag_limb_dark_cartesian_impl(
-            w_center,
-            rho,
-            lens=lens,
-            u1=u1,
-            axis=axis,
-            support=support,
-        )
-
-    def angular(_):
-        support = _angular_support_cells_from_events(
-            w_center,
-            rho,
-            lens=lens,
-            trace=trace,
-            minimum_ghost_residual=state.ghost_residual_ratio * rho,
-            limb_topology=state.limb_topology,
-        )
-        return _mag_limb_dark_angular_moment_from_support(
-            w_center,
-            rho,
-            lens=lens,
-            u1=u1,
-            support=support,
-        )
-
-    result = jax.lax.cond(use_polar, angular, cartesian, operand=None)
-    minimum_images = lens.positions.shape[0] + 1
-    trace_valid = (
-        jnp.all((trace.image_counts >= minimum_images) & ((trace.image_counts - minimum_images) % 2 == 0))
-        & (~state.topology_uncertain | jnp.isfinite(state.ghost_residual_ratio))
-        & jnp.isfinite(state.polar_conditioning)
-        & jnp.isfinite(state.maximum_angular_step)
+    moments, integration_status = jax.lax.cond(
+        use_polar,
+        lambda: integrate_polar_images(w_center, rho, lens=lens, trace=trace),
+        lambda: integrate_cartesian_images(
+            w_center, rho, lens=lens, trace=trace, axis=axis, topology_uncertain=state.topology_uncertain
+        ),
     )
-    buried_unresolved = (
-        (state.active_images_min == minimum_images)
-        & (state.active_images_max == minimum_images)
-        & (state.ghost_residual_ratio >= 100.0)
-        & (state.ghost_residual_ratio < 1000.0)
-        & (state.polar_conditioning >= 1000.0)
+    magnification = magnification_from_moments(moments, rho, u1)
+    status = (
+        state.status | integration_status | jnp.where(jnp.isfinite(magnification), jnp.int32(0), jnp.int32(NONFINITE))
     )
-    return result._replace(
-        status=result.status
-        | jnp.where(
-            trace_valid & ~buried_unresolved,
-            jnp.int32(0),
-            jnp.int32(ONE_SHOT_UNRESOLVED_GEOMETRY),
-        )
-    )
+    return CpuMagnificationResult(magnification, status)
 
 
 def mag_binary_cpu_one_shot(w_center, rho, *, s, q, u1=0.0):

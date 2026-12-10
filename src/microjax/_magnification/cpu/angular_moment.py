@@ -1,24 +1,13 @@
 """Angular support and implicit tangency derivatives for the CPU solver."""
 
 from __future__ import annotations
-from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 from .lens import lens_map, lens_shear
+from .line_roots import line_level_set_roots, physical_line_level_set_roots
 from .support import LimbTrace
 
 Array = jnp.ndarray
-ANGULAR_MOMENT_TOPOLOGY = 1 << 17
-ANGULAR_MOMENT_EXHAUSTED = 1 << 18
-ANGULAR_MOMENT_SUPPORT = 1 << 19
-
-
-class AngularSupport(NamedTuple):
-    """Angular integration cells, occupancy, and aggregate support validity."""
-
-    cells: Array
-    active: Array
-    valid: Array
 
 
 def _stable_radial_level_value(
@@ -43,82 +32,13 @@ def _stable_radial_level_value(
     return jnp.abs(numerator) - rho * jnp.abs(denominator)
 
 
-def _trace_sector_union_mask(
-    cells: Array,
-    physical_limb: Array,
-    physical_mask: Array,
-    following_limb: Array,
-    outgoing_edge_active: Array,
-    *,
-    conservative_guard: Array | bool = False,
-) -> Array:
-    """Return polar sectors swept by the tracked image-limb polylines.
-
-    This is the branch-aware version of the original GPU-v1 support builder:
-    image-limb coordinates alone determine which angular sectors can contain
-    an image.  In particular, support construction performs no independent
-    radial all-root solve at cell midpoints.  The extrema partition keeps the
-    square-root onsets at quadrature endpoints, while consecutive tracked limb
-    samples identify the occupied side of that partition.
-
-    A physical sample also retains its containing sector, covering a fold image
-    represented by only one sample.  ``conservative_guard`` retains the full
-    one-dimensional partition for a trace-proven hidden-loop or crossing case.
-    """
-
-    nonempty = cells[:, 1] > cells[:, 0]
-
-    def trace_support(_):
-        midpoint = 0.5 * (cells[:, 0] + cells[:, 1])
-        sample_angles = jnp.mod(jnp.angle(physical_limb), 2.0 * jnp.pi).reshape(-1)
-        sample_mask = physical_mask.reshape(-1) & jnp.isfinite(sample_angles)
-        half_width = 0.5 * (cells[:, 1] - cells[:, 0])
-        circular_distance = jnp.abs(jnp.angle(jnp.exp(1.0j * (sample_angles[None, :] - midpoint[:, None]))))
-        endpoint_tolerance = 64.0 * jnp.finfo(cells.dtype).eps
-        contains_limb_sample = jnp.any(
-            sample_mask[None, :] & (circular_distance <= half_width[:, None] + endpoint_tolerance),
-            axis=1,
-        )
-
-        start = jnp.mod(jnp.angle(physical_limb), 2.0 * jnp.pi)
-        step = jnp.angle(following_limb * jnp.conjugate(physical_limb))
-        connected = outgoing_edge_active & jnp.isfinite(start) & jnp.isfinite(step)
-        relative = jnp.angle(jnp.exp(1.0j * (midpoint[:, None, None] - start[None, :, :])))
-        tolerance = 64.0 * jnp.finfo(cells.dtype).eps
-        swept_positive = (
-            (step[None, :, :] >= 0.0) & (relative >= -tolerance) & (relative <= step[None, :, :] + tolerance)
-        )
-        swept_negative = (step[None, :, :] < 0.0) & (relative <= tolerance) & (relative >= step[None, :, :] - tolerance)
-        swept = jnp.any(
-            connected[None, :, :] & (swept_positive | swept_negative),
-            axis=(1, 2),
-        )
-        return nonempty & (swept | contains_limb_sample)
-
-    # A trace-proven hidden loop or 3-to-5 cut is the one case where a
-    # physical-limb-only sector union is not sufficient: the occupied sector
-    # can be absent from the boundary sample altogether.  Keep the existing
-    # one-dimensional partition as a conservative guard only for that
-    # structural witness.  This does not create a product support or use any
-    # lens/source parameter band.
-    conservative_guard = jnp.asarray(conservative_guard)
-    return jax.lax.cond(
-        conservative_guard,
-        lambda _: nonempty,
-        lambda _: trace_support(None),
-        operand=None,
-    )
-
-
-def _angular_support_cells_from_trace(
+def _angular_trace_endpoints(
     w_center: Array,
     rho: Array,
     *,
     lens,
     trace: LimbTrace,
-    minimum_ghost_residual: Array,
-    limb_topology: Array,
-) -> AngularSupport:
+) -> tuple[Array, Array]:
     """Partition the polar angle at traced image extrema and branch endpoints."""
 
     physical_limb = trace.image_limb
@@ -206,20 +126,7 @@ def _angular_support_cells_from_trace(
             )
         )
     )
-    cells = jnp.stack((endpoints[:-1], endpoints[1:]), axis=-1)
-    ghost_ratio = minimum_ghost_residual / jnp.maximum(rho, jnp.finfo(cells.dtype).tiny)
-    ghost_guard_valid = jnp.isfinite(ghost_ratio) & (ghost_ratio < 1.5)
-    spacing_guard_valid = jnp.max(trace.angular_step) >= 5.0e-4
-    crossing_guard = limb_topology & ghost_guard_valid & spacing_guard_valid
-    active = _trace_sector_union_mask(
-        cells,
-        physical_limb,
-        physical_mask,
-        following_limb,
-        outgoing_edge_active,
-        conservative_guard=crossing_guard,
-    )
-    return AngularSupport(cells, active, valid)
+    return endpoints, valid
 
 
 @jax.custom_jvp
@@ -393,3 +300,27 @@ def _refine_angular_tangencies(
     # drops a real endpoint dependency and disagrees with finite differences.
     refined = jnp.where(converged, refined, initial_refined)
     return refined, valid
+
+
+def _physical_ray_intervals(
+    theta: Array,
+    w_center: Array,
+    rho: Array,
+    *,
+    lens,
+    refine_roots: bool = False,
+) -> tuple[Array, Array, Array, Array]:
+    """Classify radial intervals, refining the roots when integrating their brightness moments."""
+
+    solve = physical_line_level_set_roots if refine_roots else line_level_set_roots
+    roots = solve(0.0j, jnp.exp(1.0j * theta), w_center, rho, lens=lens)
+    valid = (roots.imag == 0) & jnp.isfinite(roots.real) & (roots.real >= 0)
+    radii = jnp.sort(jnp.where(valid, roots.real, jnp.inf), axis=-1)
+    outer = jnp.maximum(jnp.max(jnp.where(valid, roots.real, 0), axis=-1) + 1, 1)
+    radii = jnp.where(jnp.isfinite(radii), radii, outer[:, None])
+    boundaries = jnp.concatenate([jnp.zeros_like(outer[:, None]), radii, outer[:, None]], axis=-1)
+    lower, upper = boundaries[:, :-1], boundaries[:, 1:]
+    values = _stable_radial_level_value(theta, 0.5 * (lower + upper), w_center, rho, lens=lens)
+    inside = (values <= 0) & (upper > lower) & jnp.any(valid, axis=-1)[:, None]
+    invalid = jnp.sum(~jnp.isfinite(roots), axis=-1, dtype=jnp.int32)
+    return lower, upper, inside, invalid

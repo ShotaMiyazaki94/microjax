@@ -115,7 +115,7 @@ def test_values_retain_critical_image_support():
 
 
 def test_cartesian_y_projection_preserves_magnification_and_topology_warning():
-    from microjax._magnification.cpu.angular_moment import ANGULAR_MOMENT_TOPOLOGY
+    from microjax._magnification.cpu.result import ANGULAR_MOMENT_TOPOLOGY
     from microjax._magnification.cpu.lens import binary_lens
     from microjax._magnification.cpu.one_shot import _select_chart, _trace_state
 

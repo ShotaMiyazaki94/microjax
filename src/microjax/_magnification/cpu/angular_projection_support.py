@@ -11,8 +11,7 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 
-from .angular_limb_dark import _physical_ray_intervals
-from .angular_moment import AngularSupport, _angular_support_cells_from_trace
+from .angular_moment import _angular_trace_endpoints, _physical_ray_intervals
 from .projection_support import _observed_critical_events
 from .support_events import _critical_event_image_seeds, _event_equations
 
@@ -61,28 +60,18 @@ def _angular_support_cells_from_events(
     *,
     lens,
     trace,
-    minimum_ghost_residual,
-    limb_topology,
 ):
     """Build fixed-capacity cells from the existing trace and physical events.
 
-    Finite Newton seeds cannot certify event completeness. A physical trace
-    point inside an occupied trace envelope therefore proves cell occupancy
-    independently of the midpoint ray. Only cells lacking this witness need
-    the extra ray solve. This is one common policy for every angular case.
+    A physical trace point retains its cell even when a midpoint ray would
+    miss a thin image. Classify cells without a trace point using their
+    midpoint ray.
     """
 
     physical_limb = trace.image_limb
     physical_mask = trace.physical_mask
-    primary = _angular_support_cells_from_trace(
-        w_center,
-        rho,
-        lens=lens,
-        trace=trace,
-        minimum_ghost_residual=minimum_ghost_residual,
-        limb_topology=limb_topology,
-    )
-    roots = jnp.exp(1j * jnp.concatenate([primary.cells[:, 0], primary.cells[-1:, 1]]))
+    trace_endpoints, trace_valid = _angular_trace_endpoints(w_center, rho, lens=lens, trace=trace)
+    roots = jnp.exp(1j * trace_endpoints)
     valid = jnp.isfinite(roots)
     probe = _critical_event_image_seeds(physical_limb, physical_mask, w_center, rho, lens)
     probe_positions = _critical_event_positions(probe.critical_images, probe.critical_valid, w_center, rho, lens)
@@ -93,7 +82,6 @@ def _angular_support_cells_from_events(
     roots = jnp.concatenate([roots, critical])
     valid = jnp.concatenate([valid, critical_valid])
 
-    occupied = primary.active & (primary.cells[:, 1] > primary.cells[:, 0])
     roots = jnp.concatenate([roots, jnp.asarray([1j, -1 + 0j, -1j], dtype=roots.dtype)])
     valid = jnp.concatenate([valid, jnp.ones(3, dtype=bool)])
 
@@ -120,12 +108,6 @@ def _angular_support_cells_from_events(
     cells = jnp.stack([endpoints[:-1], endpoints[1:]], axis=-1)
     midpoint = jnp.mean(cells, axis=-1)
     nonempty = cells[:, 1] > cells[:, 0]
-    inherited = jnp.any(
-        occupied[None, :]
-        & (midpoint[:, None] >= primary.cells[None, :, 0])
-        & (midpoint[:, None] <= primary.cells[None, :, 1]),
-        axis=-1,
-    )
     trace_angle = jnp.mod(jnp.angle(physical_limb.reshape(-1)), 2 * jnp.pi)
     contains_trace = jnp.any(
         physical_mask.reshape(-1)[None, :]
@@ -133,8 +115,7 @@ def _angular_support_cells_from_events(
         & (trace_angle[None, :] <= cells[:, 1, None]),
         axis=-1,
     )
-    inherited = inherited & contains_trace
-    needed = nonempty & ~inherited
+    needed = nonempty & ~contains_trace
 
     def classify(inputs):
         angle, enabled = inputs
@@ -151,6 +132,6 @@ def _angular_support_cells_from_events(
         )
 
     midpoint_inside, invalid = jax.lax.map(classify, (midpoint, needed))
-    active = nonempty & (midpoint_inside | inherited)
-    support_valid = primary.valid & ~overflow & ~event_overflow & jnp.all(invalid == 0)
-    return AngularSupport(cells, active, support_valid)
+    active = nonempty & (midpoint_inside | contains_trace)
+    support_valid = trace_valid & ~overflow & ~event_overflow & jnp.all(invalid == 0)
+    return cells, active, support_valid

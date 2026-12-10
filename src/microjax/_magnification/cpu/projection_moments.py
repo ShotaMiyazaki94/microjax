@@ -93,22 +93,16 @@ class MomentIntegral(NamedTuple):
     status: jax.Array
 
 
-class _CachedMomentState(NamedTuple):
+class _PanelState(NamedTuple):
     origin: jax.Array
-    left: jax.Array
-    right: jax.Array
+    bounds: jax.Array
     values: jax.Array
     errors: jax.Array
-    priorities: jax.Array
     statuses: jax.Array
     samples: jax.Array
     upgraded: jax.Array
     n_live: jax.Array
     n_nodes: jax.Array
-
-
-def _sum_status(values):
-    return jnp.sum(values, dtype=jnp.int32)
 
 
 def integrate_adaptive_moments(profile, cells, active):
@@ -135,137 +129,81 @@ def integrate_adaptive_moments(profile, cells, active):
     max_h = cells.shape[0] * (_BUDGET - 10) // 16
     capacity = 2 * cells.shape[0] + max_h
     cell_count = jnp.sum(active, dtype=jnp.int32)
-    count = 2 * cell_count
-    indices = jnp.repeat(jnp.nonzero(active, size=active.size, fill_value=0)[0].astype(jnp.int32), 2)
-    origin = jnp.zeros(capacity, dtype=jnp.int32).at[: indices.size].set(indices)
-    left = (
-        jnp.zeros(capacity, dtype=dtype)
-        .at[: indices.size]
-        .set(jnp.tile(jnp.asarray([0.0, 0.5], dtype=dtype), cells.shape[0]))
+    indices = jnp.nonzero(active, size=active.size, fill_value=0)[0].astype(jnp.int32)
+    limit = _BUDGET * cell_count
+    state = _PanelState(
+        origin=jnp.zeros(capacity, dtype=jnp.int32),
+        bounds=jnp.zeros((capacity, 2), dtype=dtype),
+        values=jnp.zeros((capacity, 2), dtype=dtype),
+        errors=jnp.zeros((capacity, 2), dtype=dtype),
+        statuses=jnp.zeros(capacity, dtype=jnp.int32),
+        samples=jnp.zeros((capacity, 5, 2), dtype=dtype),
+        upgraded=jnp.zeros(capacity, dtype=bool),
+        n_live=2 * cell_count,
+        n_nodes=10 * cell_count,
     )
-    right = (
-        jnp.ones(capacity, dtype=dtype)
-        .at[: indices.size]
-        .set(jnp.tile(jnp.asarray([0.5, 1.0], dtype=dtype), cells.shape[0]))
-    )
-    values = jnp.zeros((capacity, 2), dtype=dtype)
-    errors = jnp.zeros_like(values)
-    priorities = jnp.full(capacity, -jnp.inf, dtype=dtype)
-    statuses = jnp.zeros(capacity, dtype=jnp.int32)
-    # Only GL5 samples are reused. After a GK11 upgrade the next action is an
-    # h split, which replaces the panel with fresh GL5 children. Keep five
-    # transformed samples per panel; the eleven-node array is only temporary.
-    cache = jnp.zeros((capacity, 5, 2), dtype=dtype)
-    upgraded = jnp.zeros(capacity, dtype=jnp.bool_)
 
     def samples(cell, lo, hi, nodes):
-        angle = 0.5 * jnp.pi * (lo + 0.5 * (hi - lo) * (nodes + 1))
-        bounds = cells[cell]
-        width = bounds[1] - bounds[0]
-        x = bounds[0] + width * jnp.sin(angle) ** 2
-        jac = 0.25 * jnp.pi * (hi - lo) * width * jnp.sin(2 * angle)
-        y, s = profile(x)
-        return jac[:, None] * y, s.astype(jnp.int32)
+        # Flatten panels into one profile call, including both children of a split.
+        angle = 0.5 * jnp.pi * (lo[..., None] + 0.5 * (hi - lo)[..., None] * (nodes + 1))
+        start, end = cells[cell]
+        width = end - start
+        x = start + width * jnp.sin(angle) ** 2
+        jac = 0.25 * jnp.pi * (hi - lo)[..., None] * width * jnp.sin(2 * angle)
+        y, status = profile(x.reshape(-1))
+        return jac[..., None] * y.reshape(x.shape + (2,)), status.reshape(x.shape).astype(jnp.int32)
 
-    def paired_gauss_panel(cell, lo, hi):
-        # One ten-ray profile call avoids an extra vmap axis in root solves.
-        angle = 0.5 * jnp.pi * (lo[:, None] + 0.5 * (hi - lo)[:, None] * (gx[None, :] + 1))
-        bounds = cells[cell]
-        width = bounds[1] - bounds[0]
-        x = bounds[0] + width * jnp.sin(angle) ** 2
-        jac = 0.25 * jnp.pi * (hi - lo)[:, None] * width * jnp.sin(2 * angle)
-        y, s = profile(x.reshape(-1))
-        y = jac[..., None] * y.reshape((2, 5, 2))
-        s = s.reshape((2, 5)).astype(jnp.int32)
+    def write_gauss_pair(state, slots, cell, bounds):
+        lo, hi = bounds
+        mid = 0.5 * (lo + hi)
+        starts = jnp.stack([lo, mid])
+        ends = jnp.stack([mid, hi])
+        y, status = samples(cell, starts, ends, gx)
         value = jnp.sum(gw[None, :, None] * y, axis=1)
         coarse = jnp.sum(ew[None, :, None] * y, axis=1)
-        error = jnp.abs(value - coarse)
-        return value, error, jax.vmap(_sum_status)(s), y
+        return state._replace(
+            origin=state.origin.at[slots].set(cell),
+            bounds=state.bounds.at[slots].set(jnp.stack([starts, ends], axis=-1)),
+            values=state.values.at[slots].set(value),
+            errors=state.errors.at[slots].set(jnp.abs(value - coarse)),
+            statuses=state.statuses.at[slots].set(jnp.sum(status, axis=1, dtype=jnp.int32)),
+            samples=state.samples.at[slots].set(y),
+            upgraded=state.upgraded.at[slots].set(False),
+        )
 
     def initialize(i, state):
-        val, err, priority, status, ys = state
-        start = 2 * i
-        v, e, s, cy = paired_gauss_panel(
-            indices[start],
-            jnp.asarray([0.0, 0.5], dtype=dtype),
-            jnp.asarray([0.5, 1.0], dtype=dtype),
-        )
-        slots = start + jnp.arange(2)
-        return (
-            val.at[slots].set(v),
-            err.at[slots].set(e),
-            priority.at[slots].set(jnp.sum(e, axis=1)),
-            status.at[slots].set(s),
-            ys.at[slots].set(cy),
-        )
+        return write_gauss_pair(state, 2 * i + jnp.arange(2), indices[i], jnp.asarray([0.0, 1.0], dtype=dtype))
 
-    values, errors, priorities, statuses, cache = jax.lax.fori_loop(
-        0,
-        cell_count,
-        initialize,
-        (values, errors, priorities, statuses, cache),
-    )
-    state = _CachedMomentState(
-        origin,
-        left,
-        right,
-        values,
-        errors,
-        priorities,
-        statuses,
-        cache,
-        upgraded,
-        count,
-        10 * cell_count,
-    )
-    limit = _BUDGET * cell_count
+    state = jax.lax.fori_loop(0, cell_count, initialize, state)
 
     def eligible_panels(state):
         cost = jnp.where(state.upgraded, 10, 6)
-        return (jnp.arange(capacity) < state.n_live) & (cost <= limit - state.n_nodes)
+        return (jnp.arange(capacity) < state.n_live) & (state.n_nodes + cost <= limit)
 
     def refine(state):
-        priority = jnp.where(eligible_panels(state), state.priorities, -jnp.inf)
+        priority = jnp.where(eligible_panels(state), state.errors.sum(axis=1), -jnp.inf)
         chosen = jnp.argmax(priority)
+        cell = state.origin[chosen]
+        bounds = state.bounds[chosen]
 
         def p_upgrade(state):
-            y, s = samples(state.origin[chosen], state.left[chosen], state.right[chosen], kx[::2])
-            cy = jnp.zeros((11, 2), dtype=dtype).at[1::2].set(state.samples[chosen]).at[::2].set(y)
-            # Reused samples retain their status without counting them twice.
-            status = _sum_status(jnp.concatenate((state.statuses[chosen, None], s)))
-            value = jnp.sum(kw[:, None] * cy, axis=0)
-            error = jnp.abs(value - state.values[chosen])
+            lo, hi = bounds
+            y, status = samples(cell, lo, hi, kx[::2])
+            # Keep the five original samples and add the status of the six new rays.
+            all_y = jnp.zeros((11, 2), dtype=dtype).at[1::2].set(state.samples[chosen]).at[::2].set(y)
+            value = jnp.sum(kw[:, None] * all_y, axis=0)
             return state._replace(
                 values=state.values.at[chosen].set(value),
-                errors=state.errors.at[chosen].set(error),
-                priorities=state.priorities.at[chosen].set(jnp.sum(error)),
-                statuses=state.statuses.at[chosen].set(status),
+                errors=state.errors.at[chosen].set(jnp.abs(value - state.values[chosen])),
+                statuses=state.statuses.at[chosen].add(status.sum(dtype=jnp.int32)),
                 upgraded=state.upgraded.at[chosen].set(True),
                 n_nodes=state.n_nodes + 6,
             )
 
         def h_split(state):
-            mid = 0.5 * (state.left[chosen] + state.right[chosen])
-            v, e, s, cy = paired_gauss_panel(
-                state.origin[chosen],
-                jnp.stack([state.left[chosen], mid]),
-                jnp.stack([mid, state.right[chosen]]),
-            )
-            new = state.n_live
-            slots = jnp.stack([chosen, new])
-            return state._replace(
-                origin=state.origin.at[new].set(state.origin[chosen]),
-                left=state.left.at[new].set(mid),
-                right=state.right.at[new].set(state.right[chosen]).at[chosen].set(mid),
-                values=state.values.at[slots].set(v),
-                errors=state.errors.at[slots].set(e),
-                priorities=state.priorities.at[slots].set(jnp.sum(e, axis=1)),
-                statuses=state.statuses.at[slots].set(s),
-                samples=state.samples.at[slots].set(cy),
-                upgraded=state.upgraded.at[slots].set(False),
-                n_live=new + 1,
-                n_nodes=state.n_nodes + 10,
-            )
+            slots = jnp.stack([chosen, state.n_live])
+            state = write_gauss_pair(state, slots, cell, bounds)
+            return state._replace(n_live=state.n_live + 1, n_nodes=state.n_nodes + 10)
 
         return jax.lax.cond(state.upgraded[chosen], h_split, p_upgrade, state)
 
@@ -275,25 +213,21 @@ def integrate_adaptive_moments(profile, cells, active):
         return (
             jnp.all(jnp.isfinite(total) & jnp.isfinite(error))
             & jnp.all(error <= _RTOL * jnp.abs(total))
-            & (_sum_status(state.statuses) == 0)
+            & (state.statuses.sum(dtype=jnp.int32) == 0)
         )
-
-    def can_refine(state):
-        return jnp.any(eligible_panels(state))
 
     def keep_refining(carry):
         state, streak = carry
-        return can_refine(state) & (streak < 2)
+        return (streak < 2) & jnp.any(eligible_panels(state))
 
     def refine_and_check(carry):
         state, streak = carry
         state = refine(state)
-        streak = jnp.where(allocation_passes(state), streak + 1, 0)
-        return state, streak
+        return state, jnp.where(allocation_passes(state), streak + 1, 0)
 
     state, _ = jax.lax.while_loop(
         keep_refining,
         refine_and_check,
         (state, allocation_passes(state).astype(jnp.int32)),
     )
-    return MomentIntegral(jnp.sum(state.values, axis=0), _sum_status(state.statuses))
+    return MomentIntegral(jnp.sum(state.values, axis=0), state.statuses.sum(dtype=jnp.int32))
