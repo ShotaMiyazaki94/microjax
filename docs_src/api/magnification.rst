@@ -4,6 +4,7 @@ Finite-source magnification
 Choose CPU or GPU when creating a light-curve function, then call
 ``lightcurve(parameters, times, u1=...)``. See :doc:`../usage` for
 a worked binary event and :doc:`../autodiff` for parameter derivatives.
+For an illustrated account of the CPU calculation, see :doc:`../finite_source_cpu`.
 The position-based functions below support custom source trajectories.
 CPU is the default; use ``backend="gpu"`` to select the GPU implementation.
 

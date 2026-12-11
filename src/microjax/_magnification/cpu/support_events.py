@@ -53,7 +53,7 @@ def _refine_support_events(
     *,
     critical: bool,
     axis: complex | Array = 1 + 0j,
-) -> tuple[Array, Array, Array]:
+) -> tuple[Array, Array]:
     """Use one fixed Newton schedule with a nearest-pole trust radius."""
 
     def equations(xy: Array) -> Array:
@@ -84,7 +84,7 @@ def _refine_support_events(
     residual = jax.vmap(equations)(xy)
     z = xy[:, 0] + 1j * xy[:, 1]
     valid = jnp.all(jnp.abs(residual) < 1e-6, axis=-1) & jnp.all(jnp.isfinite(xy), axis=-1)
-    return z, valid, residual
+    return z, valid
 
 
 def _critical_event_image_seeds(
@@ -104,7 +104,7 @@ def _critical_event_image_seeds(
     column = jnp.argmin(jnp.min(ghost, axis=0))
     candidates = jnp.argsort(ghost[:, column])[:2]
     seeds = image_limb[candidates, column]
-    critical, valid, _ = _refine_support_events(seeds, w_center, rho, lens, critical=True)
+    critical, valid = _refine_support_events(seeds, w_center, rho, lens, critical=True)
     delta = lens_map(critical, lens) - w_center
     directions = delta / jnp.maximum(jnp.abs(delta), jnp.finfo(rho.dtype).tiny)
     separation = jnp.abs(jnp.angle(directions[0] * jnp.conj(directions[1])))
@@ -128,3 +128,20 @@ def _critical_event_image_seeds(
     images = polish_images(images, source, lens)
     physical = physical_image_mask(images, source, lens)
     return _CriticalEventImages(images, resolved & physical, critical, valid)
+
+
+def _observed_critical_events(trace, w_center, rho, lens):
+    """Refine physical branch ends into critical/source-limb crossings."""
+
+    image_limb = trace.image_limb
+    counts = trace.image_counts
+    previous_change = counts != jnp.roll(counts, 1)
+    following_change = counts != jnp.roll(counts, -1)
+    endpoint = trace.physical_mask & (
+        (~trace.previous_mask & previous_change[None, :]) | (~trace.following_mask & following_change[None, :])
+    )
+    index = jnp.nonzero(endpoint.reshape(-1), size=4 * (image_limb.shape[0] - 2), fill_value=-1)[0]
+    seeds = image_limb.reshape(-1)[jnp.maximum(index, 0)]
+    roots, valid = _refine_support_events(seeds, w_center, rho, lens, critical=True)
+    overflow = jnp.sum(endpoint, dtype=jnp.int32) > index.size
+    return roots, valid & (index >= 0), overflow

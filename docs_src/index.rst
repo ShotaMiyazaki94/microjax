@@ -34,6 +34,12 @@ scripts are in :doc:`examples/index`.
    examples/index
 
 .. toctree::
+   :caption: Numerical methods
+   :maxdepth: 1
+
+   finite_source_cpu
+
+.. toctree::
    :caption: Reference
    :maxdepth: 1
 

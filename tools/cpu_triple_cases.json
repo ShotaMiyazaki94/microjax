@@ -93,6 +93,21 @@
       "reference_tolerance": 1e-07,
       "reference_relative_tolerance": 1e-07,
       "reference_validation": "Tol=RelTol=1e-6 and 1e-7 agree within 2.1e-8 relative."
+    },
+    {
+      "name": "small_third_cartesian_projection",
+      "source": [
+        0.15869995368676684,
+        -0.04940199216798014
+      ],
+      "rho": 0.0015,
+      "s": 1.07,
+      "q": 0.05,
+      "q3": 0.0005,
+      "r3": 0.74,
+      "psi": -1.1,
+      "magnification": 8.451138500834201,
+      "reference_validation": "Tol=RelTol=1e-9 gives 8.451138500805165. A forced polar full solve gives 6.76715."
     }
   ],
   "forward_jacobian": {

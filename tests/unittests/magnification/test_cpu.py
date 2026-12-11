@@ -114,8 +114,31 @@ def test_values_retain_critical_image_support():
     np.testing.assert_allclose(derivative, flux[2] - flux[0], rtol=2e-10, atol=2e-12)
 
 
+def test_cartesian_y_projection_preserves_magnification_and_topology_warning():
+    from microjax._magnification.cpu.lens import binary_lens
+    from microjax._magnification.cpu.one_shot import _select_chart, _trace_state
+    from microjax._magnification.cpu.result import ANGULAR_MOMENT_TOPOLOGY
+
+    # Saved LD benchmark row 46052 selects y and has an independent VBM recheck.
+    source = jnp.asarray(-1.5000374877251226 + 0.007457018064540743j)
+    rho, s, q = 0.0004053600464421104, 0.5, 4.393970560760786e-6
+
+    @jax.jit
+    def chart(w, radius, lens):
+        trace, state = _trace_state(w, radius, lens=lens, n_limb=112)
+        return _select_chart(trace, state, w)
+
+    axis, use_polar = chart(source, rho, binary_lens(s, q))
+    assert axis == 1j
+    assert not use_polar
+    result = make_mag_binary(return_info=True)(source[None], rho, s=s, q=q, u1=0.5)
+    np.testing.assert_array_equal(result.status, [ANGULAR_MOMENT_TOPOLOGY])
+    np.testing.assert_allclose(result.magnification, [1.7844265251281342], rtol=1e-5, atol=0)
+
+
 def test_public_forward_jacobian_matches_independent_reference():
-    from microjax._magnification.cpu.one_shot import mag_binary_cpu_one_shot
+    from microjax._magnification.cpu.lens import binary_lens
+    from microjax._magnification.cpu.one_shot import mag_cpu_one_shot
 
     x, y = -0.3421551581838465, 0.19397867617641237
     parameters = jnp.asarray([-x, 1.0, y, 0.028320791269324543, 0.8917065758514715, 0.0, 0.0048408299514288945])
@@ -144,11 +167,10 @@ def test_public_forward_jacobian_matches_independent_reference():
     # Its moving-endpoint rho derivative exposed a former outer-rule failure;
     # one directional check is sufficient to keep that integration path live.
     theta = jax.jit(
-        lambda rho: mag_binary_cpu_one_shot(
+        lambda rho: mag_cpu_one_shot(
             jnp.asarray(0.1 + 0.2j),
             rho,
-            s=1.0,
-            q=0.3,
+            lens=binary_lens(1.0, 0.3),
             u1=0.5,
         ).magnification
     )
@@ -160,17 +182,15 @@ def test_public_forward_jacobian_matches_independent_reference():
 
 
 def test_root_correction_and_moving_support_keep_their_derivatives():
-    from microjax._magnification.cpu.line_roots import (
-        binary_line_level_set_roots,
-        physical_binary_line_level_set_roots,
-    )
-    from microjax._magnification.cpu.angular_moment import _refine_angular_tangencies
     from microjax._magnification.cpu.lens import binary_lens
+    from microjax._magnification.cpu.line_roots import line_level_set_roots, physical_line_level_set_roots
+    from microjax._magnification.cpu.polar_tangency import _refine_angular_tangencies
 
     source = jnp.asarray(-1.4998598061310287 + 0.003443021045947857j)
     arguments = (-0.0004415497608313467j, -1.0 + 0j, source, 0.00021142727844446993)
-    polynomial = binary_line_level_set_roots(*arguments, s=0.5, q=1e-6)
-    physical = physical_binary_line_level_set_roots(*arguments, s=0.5, q=1e-6)
+    lens = binary_lens(0.5, 1e-6)
+    polynomial = line_level_set_roots(*arguments, lens=lens)
+    physical = physical_line_level_set_roots(*arguments, lens=lens)
     real = np.asarray(polynomial.imag == 0)
     np.testing.assert_array_equal(physical.imag == 0, real)
     np.testing.assert_array_equal(np.asarray(physical)[~real], np.asarray(polynomial)[~real])
@@ -180,18 +200,26 @@ def test_root_correction_and_moving_support_keep_their_derivatives():
     width = -0.49985138312807610138 - (-0.50019028574250084110)
     np.testing.assert_allclose(roots[1] - roots[0], width, rtol=1e-8, atol=0)
 
-    def endpoint(p):
-        value, _ = _refine_angular_tangencies(
+    def endpoints(p, n_candidates):
+        return _refine_angular_tangencies(
             jnp.asarray(0.1 + 0.2j),
             jnp.asarray(0.01),
             lens=binary_lens(jnp.asarray(1.0), jnp.asarray(0.3)),
-            initial_images=jnp.asarray([jnp.nan + 0j]),
-            initial_angles=jnp.asarray([0.4]),
-            fallback_angles=jnp.asarray([p[0] + 2 * p[1]]),
-            active=jnp.asarray([True]),
-            required=jnp.asarray([True]),
-            bracketed=jnp.asarray([True]),
+            initial_images=jnp.asarray([jnp.nan + 0j, jnp.nan + 0j]),
+            initial_angles=jnp.asarray([0.4, 0.7]),
+            fallback_angles=jnp.stack([p[0] + 2 * p[1], p[1]]),
+            n_candidates=n_candidates,
+            bracketed=jnp.asarray([True, False]),
         )
-        return value
 
-    np.testing.assert_allclose(jax.jit(jax.jacfwd(endpoint))(jnp.asarray([0.2, 0.1])), [[1.0, 2.0]], rtol=0, atol=0)
+    # Both seeds fail Newton. The bracket certifies the first candidate.
+    # The second invalidates the support only when included in the prefix.
+    parameters = jnp.asarray([0.2, 0.1])
+    evaluate = jax.jit(endpoints)
+    for n_candidates, expected_valid in ((0, True), (1, True), (2, False)):
+        angles, valid = evaluate(parameters, jnp.int32(n_candidates))
+        assert bool(valid) == expected_valid
+        np.testing.assert_array_equal(angles, [0.4, 0.1])
+
+    jacobian = jax.jit(jax.jacfwd(lambda p: endpoints(p, jnp.int32(1))[0]))
+    np.testing.assert_array_equal(jacobian(parameters), [[1.0, 2.0], [0.0, 1.0]])

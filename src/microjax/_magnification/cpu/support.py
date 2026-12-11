@@ -218,28 +218,8 @@ def polish_images(images, source, lens):
     return jax.lax.fori_loop(0, lens.positions.size, insert, images)
 
 
-def trace_source_limb(
-    w_center: complex | Array,
-    rho: float | Array,
-    *,
-    lens,
-    n_limb: int,
-) -> tuple[Array, Array]:
-    """Continue and polish the five or ten roots around one source limb.
-
-    The returned image coordinates are the guarded Newton-polished roots used
-    to construct the returned physical mask.  Keeping one coordinate set for
-    both purposes is essential: all later support extrema and branch
-    continuation must see the same roots that passed the lens-equation
-    residual test.
-
-    The source is sampled at uniform angular phases.
-    """
-
-    w_center = jnp.asarray(w_center)
-    real_dtype = w_center.real.dtype
-    phases = 2.0 * jnp.pi * jnp.arange(n_limb, dtype=real_dtype) / n_limb
-    source_limb = w_center + jnp.asarray(rho, dtype=real_dtype) * jnp.exp(1.0j * phases)
+def _trace_images(source_limb, lens):
+    """Continue the roots along the limb and classify the polished images."""
     coefficients, image_shift = source_polynomial(source_limb, lens)
 
     first_roots = poly_roots(coefficients[:1])[0]
@@ -263,14 +243,10 @@ def trace_source_limb(
     image_mask = jax.vmap(lambda images, source: physical_image_mask(images, source, lens))(
         polished_images, source_limb
     )
-    # The mask is evaluated on the polished roots.  Return those same roots
-    # to every downstream consumer (support extrema, branch neighbours, and
-    # strip/radial seeds); returning ``images_com`` here would make the trace
-    # geometry and its physical-root certificate refer to different points.
     return jnp.moveaxis(polished_images, 0, 1), jnp.moveaxis(image_mask, 0, 1)
 
 
-def trace_source_limb_record(
+def trace_source_limb(
     w_center: complex | Array,
     rho: float | Array,
     *,
@@ -282,15 +258,10 @@ def trace_source_limb_record(
     w_center = jnp.asarray(w_center)
     real_dtype = w_center.real.dtype
     phases = 2.0 * jnp.pi * jnp.arange(n_limb, dtype=real_dtype) / n_limb
-    image_limb, physical_mask = trace_source_limb(
-        w_center,
-        rho,
-        lens=lens,
-        n_limb=n_limb,
-    )
+    source_limb = w_center + jnp.asarray(rho, dtype=real_dtype) * jnp.exp(1.0j * phases)
+    image_limb, physical_mask = _trace_images(source_limb, lens)
     previous_limb, following_limb, previous_mask, following_mask = tracked_limb_neighbors(image_limb, physical_mask)
 
-    source_limb = w_center + jnp.asarray(rho, dtype=real_dtype) * jnp.exp(1.0j * phases)
     if lens.positions.shape[0] == 2:
         binary = binary_geometry(lens.s, lens.q)
         residual = jnp.abs(

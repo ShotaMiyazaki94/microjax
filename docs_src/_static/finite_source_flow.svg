@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="520" viewBox="0 0 500 520"
+     role="img" aria-labelledby="title description">
+  <title id="title">CPU finite-source magnification at one source position</title>
+  <desc id="description">
+    The first decision is whether to accept the multipole approximation.
+    Yes returns the estimated magnification. No leads down to the full integral.
+    Trace the source limb and choose one coordinate system for all images.
+    Cartesian strips fix x and solve for y, or swap the axes. Polar rays fix θ
+    and solve for r. One real equation gives the boundary crossings on each
+    cut. Integrate area and limb darkening,
+    then return the total image flux divided by the unlensed source flux.
+  </desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; fill: #283333; text-anchor: middle; }
+      .heading { font-size: 20px; font-weight: 600; }
+      .label { font-size: 18px; font-weight: 600; }
+      .detail { font-size: 17px; }
+      .math { font-family: Georgia, "Times New Roman", serif; font-style: italic; }
+      .process { fill: #fff; stroke: #53615f; stroke-width: 1.5; }
+      .output { fill: #f4e3de; stroke: #793247; stroke-width: 1.7; }
+      .arrow { fill: none; stroke: #283333; stroke-width: 1.8; marker-end: url(#tip); }
+      .divider { fill: none; stroke: #b7bfbc; stroke-width: 1; }
+    </style>
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5.5" markerHeight="5.5" orient="auto">
+      <path d="M0 0 8 4 0 8Z" fill="#283333"/>
+    </marker>
+  </defs>
+  <rect width="500" height="520" fill="#fff"/>
+
+  <rect class="process" x="56" y="4" width="280" height="32"/>
+  <text x="196" y="26" class="detail">Lens geometry and source disk</text>
+  <path class="arrow" d="M196 36V49"/>
+
+  <path class="process" d="M196 51 333 90 196 129 59 90Z"/>
+  <text x="196" y="87" class="label">1. Do the multipole</text>
+  <text x="196" y="106" class="label">checks pass?</text>
+  <path class="arrow" d="M334 90H371"/>
+  <text x="352" y="81" class="detail">Yes</text>
+  <rect class="output" x="373" y="56" width="123" height="69"/>
+  <text x="434.5" y="78" class="heading">Return <tspan class="math">A</tspan></text>
+  <text x="434.5" y="99" class="detail">Multipole</text>
+  <text x="434.5" y="119" class="detail">approximation</text>
+  <path class="arrow" d="M196 129V151"/>
+  <text x="218" y="146" class="detail">No</text>
+
+  <rect class="process" x="5" y="153" width="382" height="50"/>
+  <text x="196" y="175" class="heading">2. Trace the source limb</text>
+  <text x="196" y="195" class="detail">Find all images <tspan class="math">(x, y)</tspan> of each limb point</text>
+  <path class="arrow" d="M196 203V218"/>
+
+  <rect class="process" x="5" y="220" width="382" height="83"/>
+  <text x="196" y="243" class="heading">3. Choose one set of cuts</text>
+  <path class="divider" d="M5 251H387M196 251V303"/>
+  <text x="100.5" y="273" class="label">Cartesian strips</text>
+  <text x="100.5" y="295" class="detail">Fix <tspan class="math">x</tspan>, solve for <tspan class="math">y</tspan></text>
+  <text x="291.5" y="273" class="label">Polar rays</text>
+  <text x="291.5" y="295" class="detail">Fix <tspan class="math">θ</tspan>, solve for <tspan class="math">r</tspan></text>
+  <path class="arrow" d="M196 303V317"/>
+
+  <rect class="process" x="5" y="319" width="382" height="49"/>
+  <text x="196" y="341" class="heading">4. Locate the image boundaries</text>
+  <text x="196" y="361" class="detail">Solve one real equation per cut</text>
+  <path class="arrow" d="M196 368V383"/>
+
+  <rect class="process" x="5" y="385" width="382" height="49"/>
+  <text x="196" y="407" class="heading">5. Integrate area and brightness</text>
+  <text x="196" y="427" class="detail">Sum the light along each cut, then across cuts</text>
+  <path class="arrow" d="M196 434V449"/>
+
+  <rect class="output" x="5" y="451" width="382" height="59"/>
+  <text x="196" y="476" class="heading">6. Normalize the flux</text>
+  <text x="196" y="500" class="detail"><tspan class="math">A</tspan> = total image flux / unlensed source flux</text>
+</svg>
