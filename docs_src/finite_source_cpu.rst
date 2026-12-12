@@ -56,17 +56,18 @@ area of the images divided by :math:`\pi\rho^2`.
 -----------------------------------
 
 The CPU solves for the images of the source centre and evaluates the
-quadrupole and hexadecapole corrections there. For a uniform disk it
-sums their absolute contributions and divides by the approximate
-magnification (with a denominator of at least one). It accepts the
-approximation when this ratio is at most 0.1% and the caustic proximity
-checks pass. The returned value includes the requested limb darkening.
+quadrupole and hexadecapole corrections. It uses the same test for
+every brightness profile. For the test it sets :math:`u_1=0`, sums the
+absolute corrections and divides by the approximate magnification
+(with a denominator of at least one). If the ratio is at most 0.1%
+and the caustic proximity checks pass, the CPU returns the multipole
+estimate with the requested limb darkening.
 
-Consider a binary with separation :math:`s=1`, mass ratio :math:`q=0.3`,
-and a star of radius :math:`\rho=0.05`. Far from the caustic the
-approximation passes. Close to a fold the correction ratio reaches
-about 7%, so the CPU takes the full integration path. We follow the
-star at this position below.
+Take a binary with :math:`s=1` and :math:`q=0.3`, and a star with
+:math:`\rho=0.05` and :math:`u_1=0.5`. At :math:`w_c=1+i` the
+approximation passes. Move the centre to :math:`w_c=-0.06+0.04i`,
+just inside a fold, and the ratio rises to about 7%. We follow this
+second position through the full calculation.
 
 2. Trace the source limb
 ------------------------
@@ -111,13 +112,12 @@ has **one real unknown**.
    measured counterclockwise from the positive real axis.
 
 The CPU chooses one coordinate system for all the images at a given
-source position. Cartesian strips are the default. Along each outline,
-the solver compares the tangential distance between successive points
-with their change in radius. It also checks how well the trace resolves
-the points where an outline turns back in :math:`x` or :math:`y`.
-Here the motion is mainly tangential.
-The CPU chooses polar cuts, so each ray crosses the narrow dimension
-of the arc and the angle varies along its length.
+source position. It starts with Cartesian strips and checks how well
+the trace resolves turns and gaps in the projected outlines.
+Here the images move much farther along the tangential direction than
+in radius as the source point travels around the limb. The CPU chooses
+polar cuts. Each ray crosses the narrow dimension of the arc, and
+varying :math:`\theta` sweeps along its length.
 
 4. Locate the limits of each image
 ----------------------------------
@@ -132,41 +132,10 @@ to refine each tangent. An arc tip can fall between sampled limb points,
 and its refined angle tells the integrator where to start or stop
 placing rays.
 
-.. _when-the-limb-crosses-a-fold:
-.. _finite-source-fold:
-
-Splitting the angular integral at a fold
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Move the same star until a small part of its disk lies on the
-five-image side of a fold. The CPU now records a change from three
-images to five and back as it traces the limb. At each change,
-the ends of the extra two tracks give starting positions for a solve
-in the image plane. The solver finds the point :math:`z_f` on the
-critical curve (:math:`\det D\mathcal L(z_f)=0`) that maps to the
-stellar limb (:math:`|\mathcal L(z_f)-w_c|=\rho`).
-
-.. figure:: _static/finite_source_fold.png
-   :alt: Open circles mark source-limb samples with five images between caustic crossings A and B. On the plot of image radius against ray angle, the corresponding critical points are on the outline of the extra pair. Vertical dotted lines pass through the shaded images at those angles.
-   :width: 100%
-
-   Open circles show sampled limb points with five images. A and B
-   mark the refined crossings in both planes. On the right, a vertical
-   line is one ray at fixed :math:`\theta`. Its length inside the
-   shaded region gives the radial thickness of the fold images.
-
-The CPU selects polar cuts for this source. It adds the image angles
-:math:`\theta_f=\arg z_f` of A and B to the tangent angles that
-divide the outer integral. Both dotted
-lines pass through illuminated area. Within each occupied angular
-interval the CPU finds the illuminated radial segments on each ray.
-Both images of the pair contribute positive area to the same brightness
-integral as the three persistent images.
-
 Intersections on one ray
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-Return to the :math:`200^\circ` cut of the original five-image example.
+Consider the :math:`200^\circ` ray in the right panel.
 Hold :math:`\theta` fixed **in the image plane** and vary
 :math:`r\geq 0`. Substitution in the lens equation gives the path of
 that ray in the source plane.
@@ -186,16 +155,17 @@ modulus of :math:`w_\theta(r)-w_c=\rho e^{i\phi}` eliminates
 
    H_\theta(r)=|w_\theta(r)-w_c|^2-\rho^2=0.
 
-The entry and exit radii generally map to different points on the
-stellar limb. To pair them, the CPU first extends the ray to a full
-line. Both ends lie outside the images, so successive crossings alternate
-between entry and exit. The CPU pairs the sorted real roots, then keeps
-the part of each segment with :math:`r\geq 0`. An image that straddles the
-origin therefore contributes from zero to its exit radius.
+The CPU solves this equation on the full line through the origin.
+Starting far outside the images, each ordinary crossing takes the line
+into or out of an image. A tangent just touches the boundary. The CPU
+pairs the sorted real roots and then keeps the part of each segment
+with :math:`r\geq 0`. Pairing first preserves a segment that straddles
+the origin.
 
-For each segment the CPU checks that its midpoint maps inside the
-star (:math:`H_\theta\leq 0`). This rejects spurious segments that
-can arise when two roots nearly coincide.
+The :math:`200^\circ` ray enters the arc at :math:`r_{\rm in}\simeq 1.044`
+and leaves it at :math:`r_{\rm out}\simeq 1.091`. The CPU checks
+whether the midpoint maps inside the star. This helps reject spurious
+segments when two roots nearly coincide.
 
 5. Integrate area and brightness
 --------------------------------
@@ -220,17 +190,29 @@ linear limb-darkening coefficient.
    :alt: Two panels share the radial axis of the 200-degree cut. Where the mapped distance falls below one source radius in the upper panel, the lower panel shows the stellar brightness and the interior samples used to integrate it.
    :width: 510px
 
-   Read down at the same radius on the :math:`200^\circ` cut. At either
-   crossing the mapped distance :math:`d(r)=|w_\theta(r)-w_c|` equals
-   :math:`\rho`, and the brightness is :math:`I_c/2` for :math:`u_1=0.5`.
-   Each filled blue point samples the brightness *between* the crossings.
+   The open circles mark the crossings where
+   :math:`d(r)=|w_\theta(r)-w_c|=\rho`. At both radii the lower panel
+   shows the limb brightness, :math:`I_c/2`. The filled circles mark the
+   12 interior points used for quadrature.
 
 Two rays separated by :math:`d\theta` are a distance :math:`r\,d\theta`
-apart at radius :math:`r`, so the area element is :math:`r\,dr\,d\theta`.
-The area per radian between the two crossings is exactly
-:math:`(r_{\rm out}^2-r_{\rm in}^2)/2`. For the limb-darkening term,
-the CPU maps each interior sample back to the star and integrates
-:math:`\mu\,r\,dr` over the same interval.
+apart at radius :math:`r`. The CPU therefore accumulates two quantities
+per radian for each segment.
+
+.. math::
+
+   \begin{aligned}
+   \text{Area}\qquad
+   &\int_{r_{\rm in}}^{r_{\rm out}} r\,dr
+       = \tfrac12 (r_{\rm out}^2-r_{\rm in}^2),\\[4pt]
+   \text{Weighted area}\qquad
+   &\int_{r_{\rm in}}^{r_{\rm out}} \mu(w_\theta(r))\,r\,dr .
+   \end{aligned}
+
+The endpoints give the area exactly. Only the second integral needs
+the 12 interior samples. At :math:`200^\circ` the two contributions
+are about 0.0500 and 0.0390 per radian. For :math:`u_1=0.5` they have
+equal weight, giving a flux per radian of 0.0445 in units of :math:`I_c`.
 
 Across cuts
 ~~~~~~~~~~~
@@ -249,17 +231,17 @@ every illuminated segment :math:`k` gives the total lensed flux.
    :alt: As angle varies, the arc's entry and exit radii meet at its two ends. The shaded area under the limb-darkened flux per radian is the light from this arc. Ticks mark angles sampled by the integrator.
    :width: 100%
 
-   The dashed curve gives the arc's area per radian. At :math:`u_1=0.5`
-   the solid curve combines equal weights of area and :math:`\mu`-weighted
-   area (:math:`I_c=1`). Integrating this curve over angle in radians
-   gives the flux from the arc. Ticks mark the rays used for quadrature.
-   The dotted line marks the illustrative cut.
+   The dotted line picks out the same :math:`200^\circ` cut in both
+   panels. The dashed curve is the area per radian. The solid curve
+   gives the flux per radian for :math:`u_1=0.5` and :math:`I_c=1`.
+   The shaded area under it, integrated in radians, is the flux from
+   this arc.
 
-The CPU places rays more closely near the ends of an angular interval
-and refines the integral where coarse and fine estimates disagree.
-The area and the limb-darkening term share those rays. A Cartesian
-cut works the same way, with :math:`dy` along a vertical strip and
-:math:`dx` across strips.
+The ticks show where the CPU actually samples the arc. It places
+rays close together near the ends of each angular interval and adds
+rays where coarse and fine estimates disagree. Both integrals guide
+this refinement and share the same rays. A vertical Cartesian strip
+uses :math:`dy` along the cut and :math:`dx` across strips.
 
 6. Normalize the flux
 ---------------------
@@ -275,54 +257,124 @@ magnification is
 
    A(u_1)=\frac{(1-u_1)M_0+u_1M_1}{\pi\rho^2(1-u_1/3)}.
 
-At :math:`u_1=0.5` the left arc supplies about two fifths of the lensed
-light. Adding all five images gives a flux of :math:`0.06634` in the
-plotted units. Dividing by the unlensed flux of :math:`0.006545` gives
-**a magnification of 10.14**. A uniform star at the same position
-gives **10.22**. Here the lens preferentially magnifies the outer
-part of the star, where limb darkening reduces the brightness.
+The left arc supplies about two fifths of the lensed light. With
+:math:`I_c=1`, all five images together give :math:`F_{\rm images}=0.06634`.
+The unlensed flux is :math:`0.006545`, giving **a magnification of 10.14**.
+
+.. _when-the-limb-crosses-a-fold:
+.. _finite-source-fold:
+
+Splitting the angular integral at a fold
+----------------------------------------
+
+Now move the same star to :math:`w_c=-0.172-0.0528i`. Only a sliver
+of the disk lies on the five-image side of the caustic. The limb
+crosses the fold at A and B. The sampled image count rises from
+three to five and then falls back to three.
+
+.. figure:: _static/finite_source_fold.png
+   :alt: Open circles mark source-limb samples with five images between caustic crossings A and B. On the plot of image radius against ray angle, the corresponding critical points are on the outline of the extra pair. Vertical dotted lines pass through the shaded images at those angles.
+   :width: 100%
+
+   The open circles show a subset of the five-image limb samples.
+   Each dotted line on the right is a ray through the point on the
+   critical curve corresponding to A or B. Both rays cut through
+   illuminated area.
+
+The extra images meet on the critical curve. Starting from the ends
+of their tracks, the CPU refines each meeting point :math:`z_f` by
+solving two equations together.
+
+.. math::
+
+   \det D\mathcal L(z_f)=0,\qquad |\mathcal L(z_f)-w_c|=\rho.
+
+The angles :math:`\arg z_f` split the outer integral **inside** the
+angular range of the pair. The tangent rays still set the two outer
+limits. The CPU integrates each subinterval separately, so it can
+resolve the narrow pieces beyond A and B. Both images contribute
+positive flux. Including the three persistent images gives
+**a magnification of 6.25**.
 
 Numerical details
 -----------------
 
-**Limb trace and roots.** The CPU samples 112 equally spaced source
-phases. For each, it solves a complex polynomial (degree five for a
-binary, ten for a triple). All its roots seed the next solve. The
-polished solutions are checked against the lens equation to identify
-the physical images. On a fixed polar ray, clearing
-denominators in :math:`H_\theta=0` instead gives a *real* polynomial
-(degree six or eight). The solver refines real candidates against
-the lens map. At an ordinary ray tangency the two equations are
+**From the lens equation to a polynomial.** For each of 112 source
+phases, the limb trace solves a complex polynomial of degree five
+for a binary or ten for a triple. Its roots seed the next phase.
+The solver checks the polished roots against the lens equation.
+
+For a cut, ``line_roots.py`` uses the same construction for both lens
+systems. Write :math:`z(t)=z_0+t\,v` with real :math:`t`. A vertical
+cut has :math:`v=i` and a polar cut has :math:`v=e^{i\theta}`.
+The CPU shifts the origin :math:`z_0` along the line before forming
+the coefficients to reduce cancellation. Define
+
+.. math::
+
+   D(t)=\prod_j \overline{z(t)-z_j},\qquad
+   B(t)=D(t)\,[\mathcal L(z(t))-w_c].
+
+Each denominator in the lens equation cancels one factor of :math:`D`.
+The boundary equation :math:`|B(t)|^2-\rho^2|D(t)|^2=0` is a real
+polynomial of degree :math:`2N+2` (six or eight). The CPU converts
+the roots back to the original line coordinate and refines real
+crossings against the lens map.
+
+**Choice of cuts.** In ``one_shot.py``, ``_select_chart`` checks the
+turns and gaps in both Cartesian projections. If the image count
+stays at its minimum throughout the trace, the choice of Cartesian
+axis favours an even number of turns, then the count closest to two
+per image. For closed loops, a missed turn or a large angular step
+along an arc can favour polar cuts.
+
+When the image count changes, the CPU considers polar cuts only for
+a transition between three and five images in a binary, or four and
+six in a triple. Tangential motion must dominate, and the angular
+steps must be large enough relative to the gaps in the :math:`x`
+projection. A faint image near a third lens can appear under different
+root indices at successive phases. If the resulting apparent branch
+ends would overflow the angular list, the CPU uses Cartesian cuts.
+
+**Finding the integration limits.** At an ordinary ray tangency
 :math:`H_\theta=0` and :math:`\partial H_\theta/\partial r=0`.
+In ``support_events.py``, ``_observed_critical_events`` uses changes
+in image count to locate fold crossings. A pair can appear and
+disappear between adjacent samples. A separate probe uses rejected
+roots to look for such a pair. In ``polar.py`` the CPU keeps an angular
+interval if it contains a traced limb point or its midpoint ray
+intersects an image.
 
-**Following a fold in the code.** In ``support_events.py``,
-``_observed_critical_events`` refines the critical positions seeded by
-the trace. A separate probe uses rejected roots to look for a pair
-between sampled phases. In ``polar.py``, ``_angular_support_cells_from_events``
-turns the event positions into angular intervals. An interval containing
-a traced limb point is kept. Otherwise the CPU tests its midpoint ray
-for an illuminated segment. With Cartesian cuts the corresponding
-boundary is the projection of :math:`z_f` onto the outer strip axis.
+**Quadrature.** In ``projection_moments.py``, ``integrate_segments``
+uses the same 12-point Gauss–Jacobi rule on a strip or a ray.
+The weights include the correction for the square-root behaviour of
+:math:`\mu` at the limb. Only the polar area element introduces a factor
+of :math:`r`.
 
-**Choice of cuts.** For closed outlines the CPU checks for poorly
-sampled turns and gaps in the Cartesian projections. When only the
-minimum number of images is present, it can swap the Cartesian axes
-to use the better-resolved projection. When one extra pair appears
-at a fold, polar cuts require predominantly tangential motion and an
-appreciable angular step relative to the gaps in the Cartesian trace.
-In a triple lens, a faint image can switch between polynomial roots
-and produce many apparent branch ends. If the list of angular turns
-and ends would overflow, the CPU uses Cartesian cuts from the outset.
+Across cuts, ``integrate_adaptive_moments`` starts with two panels per
+occupied interval. A sine-squared change of variable concentrates
+nodes near the ends. The CPU extends a
+five-point Gauss rule to an eleven-point Kronrod rule on the selected
+panel. A further refinement bisects the panel. It stops after two
+successive checks pass for both moments, or when the remaining budget
+cannot cover another refinement. The relative discrepancy threshold
+of :math:`10^{-4}` is an internal stopping criterion. See the
+:doc:`benchmarks` for measured errors.
 
-**Quadrature.** The radial brightness integral uses 12 interior
-Gauss–Jacobi nodes to account for the square-root behaviour of
-:math:`\mu` at the limb. Across cuts, the CPU starts with two panels
-per occupied interval. A sine-squared change of variable concentrates
-nodes near its ends. A five-point Gauss rule extends to an eleven-point
-Kronrod rule on the panel selected for refinement. A further refinement
-bisects the panel. Refinement stops when the estimated relative
-discrepancy for each moment is at most :math:`10^{-4}` on two successive
-checks or the remaining budget cannot cover another refinement.
+**Derivatives of the crossings.** As a model parameter :math:`p` changes,
+the entry and exit coordinates move. Each satisfies
+:math:`H(t,p)=|\mathcal L(z(t))-w_c|^2-\rho^2=0`. For a simple crossing,
+``real_crossings`` in ``line_roots.py`` differentiates this equation
+implicitly.
+
+.. math::
+
+   \frac{dt}{dp}=-\frac{\partial H/\partial p}{\partial H/\partial t}.
+
+Only real crossings supply integration limits. At a tangency the
+denominator vanishes, so this formula applies only away from the
+point where the two roots merge. See :doc:`autodiff` for a light-curve
+example.
 
 Reproduce the binary example
 ----------------------------
@@ -347,6 +399,5 @@ profile.
    A = mag(w, rho=0.05, s=1.0, q=0.3, u1=0.5)
    print([round(float(a), 2) for a in A])  # [1.13, 10.14, 6.25]
 
-See the :ref:`lens coordinate convention <lens-coordinates>` for the
-triple-lens parameters and :doc:`benchmarks` for accuracy and timing
-comparisons.
+The :ref:`lens coordinate convention <lens-coordinates>` gives the
+corresponding positions and mass ratios for a triple lens.
