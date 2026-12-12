@@ -6,7 +6,7 @@ import jax
 import jax.numpy as jnp
 
 from .lens import lens_map
-from .line_roots import line_level_set_roots, paired_intervals, physical_line_level_set_roots
+from .line_roots import line_level_set_roots, paired_intervals, real_crossings
 from .polar_tangency import _angular_trace_endpoints
 from .projection_moments import integrate_adaptive_moments, limb_darkening_mu, profile_quadrature
 from .result import ANGULAR_MOMENT_EXHAUSTED, ANGULAR_MOMENT_SUPPORT, INVALID_ROOTS
@@ -55,16 +55,19 @@ def _physical_ray_intervals(
 ) -> tuple[Array, Array, Array, Array]:
     """Classify radial intervals, refining the roots when integrating their brightness moments."""
 
-    solve = physical_line_level_set_roots if refine_roots else line_level_set_roots
-    roots = solve(0.0j, jnp.exp(1.0j * theta), w_center, rho, lens=lens)
-    valid = (roots.imag == 0) & jnp.isfinite(roots.real)
+    direction = jnp.exp(1j * theta)
+    if refine_roots:
+        radii, real, finite = real_crossings(0.0j, direction, w_center, rho, lens)
+    else:
+        roots = line_level_set_roots(0.0j, direction, w_center, rho, lens=lens)
+        radii, real, finite = roots.real, roots.imag == 0, jnp.isfinite(roots)
     # Pair before clipping so a segment through the origin starts at r = 0.
-    lower, upper = paired_intervals(roots, valid)
+    lower, upper = paired_intervals(radii, real & finite)
     lower, upper = jnp.maximum(lower, 0.0), jnp.maximum(upper, 0.0)
     # Nearly coincident roots can enclose a spurious segment. Check the lens map.
     values = _stable_radial_level_value(theta, 0.5 * (lower + upper), w_center, rho, lens=lens)
     inside = (upper > lower) & (values <= 0)
-    invalid = jnp.sum(~jnp.isfinite(roots), axis=-1, dtype=jnp.int32)
+    invalid = jnp.sum(~finite, axis=-1, dtype=jnp.int32)
     return lower, upper, inside, invalid
 
 

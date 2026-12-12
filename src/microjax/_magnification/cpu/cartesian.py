@@ -8,7 +8,7 @@ from .line_roots import (
     line_level_set_coefficients,
     line_level_set_roots,
     paired_intervals,
-    physical_line_level_set_roots,
+    real_crossings,
 )
 from .projection_moments import integrate_adaptive_moments, limb_darkening_mu, profile_quadrature
 from .result import ANGULAR_MOMENT_TOPOLOGY, INVALID_ROOTS
@@ -32,10 +32,9 @@ def _strip_profile_moments(abscissa, w_center, rho, *, lens, axis):
     coefficients = jax.vmap(lambda x: line_level_set_coefficients(x * axis, 1j * axis, w_center, rho, lens=lens))(
         abscissa
     )
-    roots = physical_line_level_set_roots(abscissa * axis, 1j * axis, w_center, rho, lens=lens)
-    real = roots.imag == 0
+    roots, real, finite = real_crossings(abscissa * axis, 1j * axis, w_center, rho, lens=lens)
     residual = jnp.abs(jax.vmap(jnp.polyval)(coefficients, roots))
-    valid = real & (residual <= 2.0e-7)
+    valid = real & finite & (residual <= 2.0e-7)
     lower, upper = paired_intervals(roots, valid)
     active = upper > lower
     root_count = jnp.sum(valid, axis=-1, dtype=jnp.int32)

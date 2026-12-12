@@ -199,6 +199,26 @@ def test_ray_through_central_image_keeps_both_illuminated_segments():
     np.testing.assert_allclose(jnp.abs(lens_map(jnp.array([right[0], left[1], right[1]]), lens)), rho, rtol=1e-10)
 
 
+def test_only_real_crossings_move_with_source_radius():
+    from microjax._magnification.cpu.lens import binary_lens
+    from microjax._magnification.cpu.line_roots import real_crossings
+
+    # The guide's 200-degree cut has two crossings and four non-real roots.
+    direction = jnp.exp(1j * jnp.deg2rad(200.0))
+    lens = binary_lens(1.0, 0.3)
+
+    def crossings(rho):
+        coordinates, _, _ = real_crossings(0j, direction, -0.06 + 0.04j, rho, lens)
+        return jnp.sort(coordinates)
+
+    rho, step = 0.05, 5e-6
+    positions, motion = jax.jvp(crossings, (rho,), (1.0,))
+    np.testing.assert_allclose(positions[-2:], [1.04365925, 1.09055829], atol=1e-8, rtol=0)
+    np.testing.assert_array_equal(motion[:-2], 0.0)
+    difference = (crossings(rho + step) - crossings(rho - step)) / (2 * step)
+    np.testing.assert_allclose(motion, difference, atol=1e-8, rtol=0)
+
+
 def test_root_correction_and_moving_support_keep_their_derivatives():
     from microjax._magnification.cpu.lens import binary_lens
     from microjax._magnification.cpu.line_roots import line_level_set_roots, physical_line_level_set_roots

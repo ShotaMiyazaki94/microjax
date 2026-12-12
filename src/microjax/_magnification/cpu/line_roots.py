@@ -99,9 +99,9 @@ def line_level_set_roots(offset, direction, w_center, rho, *, lens):
     return roots.reshape(center.shape + (coefficients.shape[-1] - 1,)) + center[..., None]
 
 
-def paired_intervals(roots, valid):
+def paired_intervals(coordinates, valid):
     """Pair consecutive crossings on the full line, which starts and ends outside the images."""
-    ordered = jnp.sort(jnp.where(valid, roots.real, jnp.inf), axis=-1)
+    ordered = jnp.sort(jnp.where(valid, coordinates, jnp.inf), axis=-1)
     lower, upper = ordered[..., ::2], ordered[..., 1::2]
     complete = jnp.isfinite(upper)
     return jnp.where(complete, lower, 0.0), jnp.where(complete, upper, 0.0)
@@ -127,9 +127,8 @@ def _physical_line_level_and_slope(radius, offset, direction, w_center, rho, len
     return level, slope
 
 
-@jax.custom_jvp
 def physical_line_level_set_roots(offset, direction, w_center, rho, lens):
-    """Refine real roots physically, preserving complex lanes and their implicit derivatives."""
+    """Refine real roots against the lens map and leave the complex roots unchanged."""
     roots = line_level_set_roots(offset, direction, w_center, rho, lens=lens)
     real = roots.imag == 0
     pairs = real[..., :, None] & real[..., None, :] & ~jnp.eye(roots.shape[-1], dtype=bool)
@@ -154,25 +153,24 @@ def physical_line_level_set_roots(offset, direction, w_center, rho, lens):
     return jnp.where(real, corrected.astype(roots.dtype), roots)
 
 
-@physical_line_level_set_roots.defjvp
-def _physical_line_roots_jvp(primals, tangents):
-    # Re-enter the complete solve so higher forward derivatives include root
-    # motion. Complex roots retain their polynomial derivative and identity.
-    roots = physical_line_level_set_roots(*primals)
-    offset, direction, w_center, rho, lens = primals
+@jax.custom_jvp
+def real_crossings(offset, direction, w_center, rho, lens):
+    """Return line coordinates and the real and finite masks used by the integral."""
+    roots = physical_line_level_set_roots(offset, direction, w_center, rho, lens)
     real = roots.imag == 0
-    radius = _safe_physical_line_radii(roots.real, real, offset, direction, w_center, rho, lens)
-    _, partial_level = jax.jvp(
-        lambda *parameters: _physical_line_level_and_slope(radius, *parameters)[0], primals, tangents
+    return jnp.where(real, roots.real, 0.0), real, jnp.isfinite(roots)
+
+
+@real_crossings.defjvp
+def _real_crossings_jvp(primals, tangents):
+    # Re-enter the solve so higher derivatives include the motion of the crossings.
+    coordinates, real, finite = real_crossings(*primals)
+    active = real & finite
+    radius = _safe_physical_line_radii(coordinates, active, *primals)
+    # For H(t, p) = 0 hold t fixed to get the partial derivative with respect to p.
+    _, partial_level, slope = jax.jvp(
+        lambda *p: _physical_line_level_and_slope(radius, *p), primals, tangents, has_aux=True
     )
-    _, slope = _physical_line_level_and_slope(radius, *primals)
-    physical_tangent = -partial_level / jnp.where(real, slope, 1)
-    # Reuse the solved complex lanes for their polynomial implicit derivative.
-    (coefficients, center), (dcoefficients, dcenter) = jax.jvp(_local_line_polynomial, primals, tangents)
-    degree = roots.shape[-1]
-    local_roots = (roots - center[..., None]).reshape((-1, degree))
-    derivative = coefficients[:, :-1] * jnp.arange(degree, 0, -1, dtype=coefficients.dtype)
-    numerator = jax.vmap(jnp.polyval)(dcoefficients.astype(roots.dtype), local_roots)
-    denominator = jax.vmap(jnp.polyval)(derivative.astype(roots.dtype), local_roots)
-    polynomial_tangent = (-numerator / denominator).reshape(roots.shape) + dcenter[..., None]
-    return roots, jnp.where(real, physical_tangent.astype(roots.dtype), polynomial_tangent)
+    motion = -jnp.where(active, partial_level, 0.0) / jnp.where(active, slope, 1.0)
+    mask_tangent = jnp.zeros_like(real, dtype=jax.dtypes.float0)
+    return (coordinates, real, finite), (motion, mask_tangent, mask_tangent)
