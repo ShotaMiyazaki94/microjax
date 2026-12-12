@@ -24,6 +24,8 @@ autodoc_default_options = {
     "members": True,
 }
 autodoc_typehints = "none"
+# Keep the page contents focused on sections. Functions remain in the index.
+toc_object_entries = False
 napoleon_google_docstring = True
 napoleon_numpy_docstring = True
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
@@ -38,6 +40,7 @@ html_theme_options = {
     "repository_branch": "develop",
     "path_to_docs": "docs_src",
     "use_repository_button": True,
+    "navbar_persistent": [],  # Search is already in the sidebar.
     "show_navbar_depth": 1,
     "show_toc_level": 2,
 }

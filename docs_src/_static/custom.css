@@ -4,6 +4,7 @@
 
 .bd-article .sig,
 .bd-article div.math { overflow-x: auto; }
+.bd-article .sig-prename { display: inline-block; }
 .bd-article code.literal .pre {
   white-space: normal;
   overflow-wrap: anywhere;

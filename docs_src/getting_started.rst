@@ -1,28 +1,28 @@
 Installation
 ============
 
-The examples in this guide use the development version of microJAX.
-Install it together with Matplotlib for plotting:
+The tutorials use the ``develop`` branch and Matplotlib. With Git installed,
+run the following command for CPU calculations.
 
 .. code-block:: sh
 
-   python -m pip install "microjaxx @ git+https://github.com/ShotaMiyazaki94/microjax.git@develop" matplotlib
+   python -m pip install \
+       git+https://github.com/ShotaMiyazaki94/microjax.git@develop \
+       matplotlib
 
-The package name is ``microjaxx`` on pip and ``microjax`` in Python.
-This is enough to calculate light curves and their derivatives on a CPU.
-The :doc:`HMC example <inference>` includes its additional installation steps.
-To use a GPU, install the appropriate JAX package for your machine using the
-`JAX installation guide <https://docs.jax.dev/en/latest/installation.html>`_.
+The package is named ``microjaxx`` on pip. In Python, use ``import microjax``.
+For the published release, use ``python -m pip install microjaxx``.
+It may differ from the examples here.
 
-You are ready to :doc:`calculate your first light curve <usage>`.
-The examples introduce the JAX features they use as they go; you do not
-need to learn JAX before starting.
+For GPU calculations, follow the
+`JAX installation guide <https://docs.jax.dev/en/latest/installation.html>`_
+for your hardware and select ``backend="gpu"`` as shown in :doc:`working_with_jax`.
 
 Installing from source
 ----------------------
 
-To run the full example scripts or change the code, download a local copy
-of the repository:
+To run the :doc:`example scripts <examples/index>` or edit microJAX,
+install a local checkout instead.
 
 .. code-block:: sh
 
@@ -30,10 +30,7 @@ of the repository:
    cd microjax
    python -m pip install -e . matplotlib
 
-You can then run the :doc:`examples/index` from this ``microjax`` directory.
-The `contribution guide <https://github.com/ShotaMiyazaki94/microjax/blob/develop/CONTRIBUTING.md>`_
-explains how to run tests and build these pages.
+Run the scripts from this directory. The :doc:`HMC example <inference>`
+lists its additional dependencies.
 
-The published release is also available with
-``python -m pip install microjaxx``. These pages follow ``develop``, where
-new CPU and GPU features are added between releases.
+With either installation, start with :doc:`usage`.

@@ -1,17 +1,14 @@
 A binary light curve
 ====================
 
-Let's calculate a microlensing event produced by a star and a low-mass
-companion. We will choose its event parameters, evaluate the magnification
-at a set of observation times, and plot the result. The same steps apply to
-a stellar binary; only the lens parameters change.
+A low-mass companion produces a short dip and a sharp rise near the
+peak of this event. We will calculate the magnification at 500 times
+and see how the size of the source changes that feature.
 
 Setting up the event
 --------------------
 
-We use ``jax.numpy`` for arrays and Matplotlib for the plot. Enable double
-precision at the start: the lens calculations need more precision than
-JAX's default 32-bit arithmetic.
+Enable double precision before creating any arrays.
 
 .. code-block:: python
 
@@ -22,46 +19,31 @@ JAX's default 32-bit arithmetic.
    import matplotlib.pyplot as plt
    import microjax as mj
 
-Create a function for CPU calculations. It takes event
-parameters and observation times, and returns the magnification:
-
-.. code-block:: python
-
-   times = jnp.linspace(-5.0, 10.0, 500)
-   lightcurve = mj.make_binary_lightcurve(backend="cpu")
-
-The source follows a straight-line trajectory with parameters ``t0``, ``tE``,
-and ``u0``, relative to the binary centre of mass. The angle ``alpha`` is
-measured from the binary axis in radians. Here, all times are in days:
-
-.. code-block:: python
-
+   times = jnp.linspace(-5.0, 10.0, 500)  # days
    # t0, tE, u0, q, s, alpha, rho
    parameters = jnp.array([
        0.0, 10.0, 0.1, 0.001, 1.0, jnp.deg2rad(50.0), 0.005,
    ])
 
-The companion has mass ratio ``q=0.001`` relative to the primary and
-separation ``s=1`` Einstein radius. The source radius is ``rho=0.005`` in
-the same units, with linear limb darkening ``u1=0.5``. Setting ``u1=0``
-gives a uniform disk.
+At closest approach on day zero (``t0``), the source is 0.1 Einstein
+radii (``u0``) from the binary centre of mass. It travels one Einstein radius
+in 10 days (``tE``) at an angle of 50° to the binary axis. Pass
+``alpha`` in radians.
 
-The trajectory passes 0.1 Einstein radii from the binary's centre of mass
-at day zero. The light-curve peak need not occur at this time.
+The companion has one thousandth of the primary's mass (``q``).
+The lens separation (``s``) and source radius (``rho``) are both in
+Einstein radii.
 
 Calculating the magnification
 -----------------------------
 
+Create the light-curve function once. Pass the linear limb-darkening
+coefficient ``u1`` separately from the seven event parameters.
+
 .. code-block:: python
 
+   lightcurve = mj.make_binary_lightcurve(backend="cpu")
    A = lightcurve(parameters, times, u1=0.5)
-
-``A`` contains one magnification for each of the 500 observation times.
-You can call ``lightcurve`` again with different parameters or times;
-:doc:`working_with_jax` explains how to compile it for repeated use or
-select the GPU implementation.
-
-.. code-block:: python
 
    fig, ax = plt.subplots(figsize=(7, 3.5), layout="constrained")
    ax.plot(times, A, color="C0")
@@ -69,39 +51,41 @@ select the GPU implementation.
    plt.show()
 
 .. figure:: _static/binary_lightcurve.png
-   :alt: Binary magnification from day minus five to day ten, with a short dip and sharp rise before the broad peak
+   :alt: The magnification dips and rises sharply just before day zero.
    :width: 100%
 
-   The light curve from the code above.
+   The source passes near a caustic. On this time grid the highest
+   magnification is about 10.48 at day −0.55, before closest approach.
 
-The broad brightening is interrupted by a short feature before the peak.
-This is where the source passes near the binary's caustic. Increasing the
-source radius smooths the feature; try changing ``rho``, the last entry
-of the parameter array:
+A larger source averages the magnification over a wider area, smoothing
+the sharp rise. To compare the two curves, double the radius and plot
+both over the same two days.
 
 .. code-block:: python
 
-   A_larger_source = lightcurve(parameters.at[6].set(0.01), times, u1=0.5)
+   larger = parameters.at[6].set(0.01)
+   A_larger = lightcurve(larger, times, u1=0.5)
 
-``parameters.at[6].set(0.01)`` makes a copy with the new radius; the original
-parameter array is unchanged.
+   fig, ax = plt.subplots(figsize=(7, 3.5), layout="constrained")
+   ax.plot(times, A, label="ρ = 0.005")
+   ax.plot(times, A_larger, label="ρ = 0.010")
+   ax.set(xlim=(-1.5, 0.5), xlabel="Time (days)", ylabel="Magnification")
+   ax.legend()
+   plt.show()
+
+The original ``parameters`` array is unchanged. :doc:`autodiff` shows
+how to measure this sensitivity to source radius at each time.
 
 Magnification to observed flux
 ------------------------------
 
-microJAX returns the magnification. To compare it with photometry, combine
-it with the source flux :math:`F_s` and blend flux :math:`F_b`:
+For source flux :math:`F_s` and blend flux :math:`F_b`, the model
+photometry is
 
 .. math::
 
    F(t) = F_s A(t) + F_b.
 
-The unlensed baseline is :math:`F_s+F_b`. This lets you use the same
-magnification curve with different flux scales for different data sets.
-The :doc:`flux-fitting functions <api/likelihood>` can solve for these two
-fluxes given a magnification curve and observed photometry.
-
-Next, :doc:`autodiff` shows how to calculate derivatives of this event.
-For a third lens, continue to the :ref:`triple example <triple-example>`.
-If you already have source positions, you can pass them directly to the
-:ref:`position-based functions <source-position-api>`.
+At baseline :math:`A=1`, so the flux is :math:`F_s+F_b`. For multiple
+data sets, use :doc:`linear_chi2 <api/likelihood>` to fit a separate
+pair of fluxes to each one.

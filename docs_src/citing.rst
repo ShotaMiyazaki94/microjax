@@ -1,17 +1,15 @@
 Citation
 ========
 
-If you use microJAX in your work, please cite the methods paper and the
-software archive:
+Please cite both the methods paper and the software archive.
 
 - Miyazaki, S., & Kawahara, H. 2025, ApJ, 994, 144,
   `doi:10.3847/1538-4357/ae1005 <https://doi.org/10.3847/1538-4357/ae1005>`_
 - microJAX software archive,
   `doi:10.5281/zenodo.17247892 <https://doi.org/10.5281/zenodo.17247892>`_
 
-The paper describes the archived ``v0.1.1`` implementation. The current
-``0.2`` series uses a redesigned finite-source solver; include the release
-or Git commit used in your analysis.
+Include the release or Git commit used in your analysis. The paper
+describes ``v0.1.1``, and the finite-source solver changed in ``0.2``.
 
 BibTeX
 ------

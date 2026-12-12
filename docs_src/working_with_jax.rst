@@ -1,41 +1,65 @@
 Working with JAX
 ================
 
-You can use microJAX much like an array-based NumPy model. JAX adds two
-particularly useful tools: ``jit`` compiles a model for repeated evaluation,
-and ``jacfwd`` calculates its parameter derivatives. The tutorials introduce
-both; this page collects the details that matter when using them in a fit.
-
-Precision and compilation
--------------------------
-
-Enable double precision before creating arrays:
+Enable double precision before creating arrays. Use ``jax.numpy`` for
+operations inside the model.
 
 .. code-block:: python
 
    import jax
    jax.config.update("jax_enable_x64", True)
 
-Use ``jax.numpy`` inside your model so JAX can compile and differentiate it.
-Ordinary NumPy is fine for loading data or plotting results outside the model.
-If you are new to JAX, its
-`introduction to automatic differentiation <https://docs.jax.dev/en/latest/automatic-differentiation.html>`_
-is a useful companion to the :doc:`autodiff` tutorial.
+   import microjax as mj
 
-Create a compiled function once and reuse it. For example, using
-``lightcurve`` and ``parameters`` from that tutorial:
+CPU and GPU
+-----------
+
+The ``backend`` argument chooses the integration algorithm. JAX chooses
+the device separately. The default algorithm is CPU.
 
 .. code-block:: python
 
-   model = jax.jit(lightcurve)
-   A = model(parameters, times, u1=0.5)
+   lightcurve = mj.make_binary_lightcurve(backend="cpu")
 
-The first call compiles the function. Changing parameter or time values
-reuses the compiled model when the array shapes and numeric types stay the same.
-Changing the number of observation times triggers a new compilation.
+On a GPU machine, use ``JAX_PLATFORMS=cpu python example/cpu/lightcurve.py``
+to restrict JAX to the CPU. For GPU evaluation, install
+:doc:`GPU-enabled JAX <getting_started>` and use ``backend="gpu"``.
+If memory is tight, reduce the number of sources processed together.
 
-JAX may return before the calculation has finished. When measuring runtime,
-wait for each result and keep compilation outside the timed section:
+.. code-block:: python
+
+   gpu_lightcurve = mj.make_binary_lightcurve(
+       backend="gpu",
+       config=mj.BinaryMagConfig(source_tile_size=256),
+   )
+
+See :ref:`GPU configuration <gpu-configuration>` for the distinction
+between batch size and integration resolution.
+
+.. _precision-and-compilation:
+
+Compiling and timing a model
+----------------------------
+
+For repeated fits, compile the model once. This example uses
+``parameters`` and ``times`` from :doc:`usage`. Keeping ``u1`` fixed inside
+the function works with either backend. The GPU requires a static
+limb-darkening coefficient.
+
+.. code-block:: python
+
+   @jax.jit
+   def model(parameters, times):
+       return lightcurve(parameters, times, u1=0.5)
+
+   A = model(parameters, times)
+
+The first call includes compilation. Changing parameter values reuses
+the compiled function. Changing array shapes or dtypes can trigger
+recompilation, so keep the number of times per batch fixed when possible.
+
+JAX may return before the device finishes. To time one evaluation,
+wait for both the initial and timed calls to finish.
 
 .. code-block:: python
 
@@ -43,62 +67,14 @@ wait for each result and keep compilation outside the timed section:
 
    A.block_until_ready()
    start = time.perf_counter()
-   A = model(parameters, times, u1=0.5).block_until_ready()
+   A = model(parameters, times).block_until_ready()
    print(f"{1e3 * (time.perf_counter() - start):.2f} ms")
-
-Repeat the timed call to compare typical runtimes on your machine.
-The :doc:`benchmarks` use this approach for magnifications and Jacobians.
-
-CPU and GPU
------------
-
-Select the implementation when creating the light-curve function. CPU is
-the default; both accept the same event parameters and observation times:
-
-.. code-block:: python
-
-   import microjax as mj
-
-   cpu_lightcurve = mj.make_binary_lightcurve(backend="cpu")
-   gpu_lightcurve = mj.make_binary_lightcurve(backend="gpu")
-
-The CPU calculation refines its integration where needed, using built-in
-settings. On the GPU, you can choose how many source positions are evaluated
-together. For example:
-
-.. code-block:: python
-
-   lightcurve = mj.make_binary_lightcurve(
-       backend="gpu",
-       config=mj.BinaryMagConfig(source_tile_size=256),
-   )
-
-JAX chooses the device separately from this setting. On a machine with a
-GPU, you can force a CPU example to run on the CPU with:
-
-.. code-block:: sh
-
-   JAX_PLATFORMS=cpu python example/cpu/lightcurve.py
-
-To use a GPU, install GPU-enabled JAX and select the GPU backend.
-The :doc:`examples/index` includes ready-to-run GPU scripts. Start with the
-default settings; to reduce memory use or improve speed, adjust the
-:ref:`GPU batch sizes <gpu-configuration>` or split the
-observation times into fixed-size batches.
 
 Numerical accuracy
 ------------------
 
-Both implementations use a fast approximation away from caustics
-(the :doc:`multipole expansion <api/multipole>`). Where this is insufficient,
-they integrate the brightness over the images formed by the lens.
-The :doc:`benchmark maps <benchmarks>` show how measured accuracy and speed
-vary with lens parameters and magnification.
-
-Near a caustic, derivatives can be more sensitive to numerical resolution
-than magnifications. For a fit dominated by a caustic crossing, compare a
-few model values and derivatives with an independent calculation at your
-event's parameters. The calculation has built-in limits on integration
-resolution; it does not accept a target relative error. CPU status flags and GPU
-resolution settings are described in the
-:doc:`finite-source reference <api/magnification>`.
+Near a caustic, derivatives can be more sensitive to integration
+resolution than magnifications. Check both at a few representative
+times against an independent calculation. Neither backend accepts a
+target relative error. Inspect :ref:`CPU status flags <cpu-status>`
+or look for ``NaN`` on GPU.

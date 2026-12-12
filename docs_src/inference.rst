@@ -1,248 +1,178 @@
 HMC injection–recovery
 ======================
 
-This example fits noisy photometry of the :doc:`binary event <usage>` with
-NumPyro's NUTS sampler on CPU. We sample the seven event parameters and
-analytically marginalize the source and blend fluxes under Gaussian priors.
-We draw both fluxes from their conditional posterior for the corner plot.
+How well can we recover the parameters of the :doc:`binary event <usage>`
+with one measurement every four hours?
+We simulate 360 observations over 60 days and fit the seven event
+parameters with NumPyro's No-U-Turn Sampler (NUTS), a form of Hamiltonian
+Monte Carlo. We integrate out the source and blend fluxes analytically.
 
 Example results
 ---------------
 
-The figures below use the run from 9 November 2026 at
-`0529a12 <https://github.com/ShotaMiyazaki94/microjax/commit/0529a12>`_:
-360 observations with 3% flux errors, 500 warm-up steps, and 1,000 retained
-draws. The priors and sampler settings are described below.
-NUTS took **190 seconds**, including compilation and warm-up; the local fit
-took another 9.72 seconds. This used six CPU workers, double precision,
-JAX 0.8.0, and NumPyro 0.19.0. Curve evaluation and plotting are outside
-those timings.
-
-The sampler reported **no divergences**, and no iteration reached the
-tree-depth limit. Effective sample sizes (ESS) range from 308 to 687.
-
 .. figure:: _static/hmc_lightcurve.png
-   :alt: Dense injected and posterior light curves with data, and residuals relative to the injection
+   :alt: Simulated flux measurements and posterior light curves for the full event and the peak, with residuals relative to the injection.
    :width: 100%
    :target: _static/hmc_lightcurve.png
 
-   Full event and a closer view of the peak. Grey points are the 360
-   observations; orange is the injected curve. Blue shows the median and
-   central 68% model interval from all 1,000 posterior draws, including
-   uncertainty in source and blend fluxes. Models are evaluated at 5,519 times, with
-   spacing at most 0.0025 days around the peak.
+   Grey points show the observations. Orange marks the injected curve.
+   Blue shows the posterior median and central 68% interval for the model
+   flux, including uncertainty in both flux parameters.
 
-The lower panels use the **injected curve as the common reference**. Grey
-points show :math:`(F_{\rm data}-F_{\rm inj})/\sigma`; the blue line and band
-show the corresponding posterior-model differences. At every plotting time,
-:math:`\sigma(t)=0.03F_{\rm inj}(t)`, the standard deviation of the noise
-added to the observations. Zero therefore represents the injected curve.
+Both lower panels show differences from the **injected curve** in units
+of the observational error, :math:`\sigma(t)=0.03 F_{\rm inj}(t)`.
+The blue band describes uncertainty in the model. The grey points also
+include measurement noise.
 
 .. figure:: _static/hmc_corner.png
-   :alt: Nine-parameter corner plot including source and blend fluxes, with injected values
+   :alt: Posterior distributions for seven event parameters and two fluxes. The source radius spans nearly two decades.
    :width: 100%
    :target: _static/hmc_corner.png
 
-   The seven event parameters and :math:`F_s`, :math:`F_b`. Diagonal panels
-   show marginal distributions; lower panels show pairwise
-   correlations. Blue contours enclose approximately 68% and 95% of the
-   smoothed distributions in the displayed coordinates. Orange marks the
-   injected values. Each of the 1,000 event draws is paired with a joint draw
-   of :math:`F_s` and :math:`F_b` from their conditional Gaussian posterior.
+   Orange marks the injected parameters. Blue contours enclose about
+   68% and 95% of each pairwise distribution. The source radius is
+   plotted on a logarithmic scale.
 
-The :math:`t_E`–:math:`u_0` and :math:`q`–:math:`s` correlations are visible
-in the corner plot. The source radius remains weakly constrained: its
-distribution spans roughly two orders of magnitude, so :math:`\rho` is
-shown logarithmically.
+All seven injected values lie within their central 95% intervals, but
+**the source radius remains poorly constrained**. The source moves by
+one radius in :math:`\rho t_E = 1.2` hours. Few measurements sample
+the sharp feature where the
+:doc:`radius derivative <autodiff>` is largest. The lower end of the
+interval for :math:`\rho` lies close to its prior cutoff.
 
 .. csv-table:: Event-parameter summaries from this run
    :header: "Parameter", "Injected", "Median", "Central 95% interval", "ESS"
    :widths: 18 14 18 36 14
 
-   ":math:`t_0` [day]", "0", "−0.01090", "[−0.03467, 0.01311]", "617"
-   ":math:`t_E` [day]", "10", "9.884", "[9.336, 10.508]", "687"
-   ":math:`u_0`", "0.1", "0.10135", "[0.09212, 0.11121]", "671"
+   ":math:`t_0` [day]", "0", "−0.0109", "[−0.0347, 0.0131]", "617"
+   ":math:`t_E` [day]", "10", "9.88", "[9.34, 10.51]", "687"
+   ":math:`u_0`", "0.1", "0.1013", "[0.0921, 0.1112]", "671"
    ":math:`q`", "0.001", "1.16×10⁻³", "[8.04×10⁻⁴, 1.47×10⁻³]", "308"
-   ":math:`s`", "1", "1.00399", "[0.98171, 1.01737]", "323"
+   ":math:`s`", "1", "1.004", "[0.982, 1.017]", "323"
    ":math:`\alpha` [deg]", "50", "49.51", "[47.72, 51.19]", "561"
    ":math:`\rho`", "0.005", "8.47×10⁻⁴", "[1.09×10⁻⁴, 7.05×10⁻³]", "386"
 
-All seven injected values lie in the reported 95% intervals.
+This run at `0529a12 <https://github.com/ShotaMiyazaki94/microjax/commit/0529a12>`_
+used JAX 0.8.0 and NumPyro 0.19.0 in double precision. One chain
+produced 1,000 draws after 500 warm-up steps, with no divergences or
+tree-depth limit hits. ESS is the effective sample size. The chain
+explored the local solution and cannot rule out other modes.
 
 Running the example
 -------------------
 
-From a :doc:`local copy of the repository <getting_started>`:
+From a :doc:`local checkout <getting_started>`, run the following commands.
+**Each run replaces** ``results/hmc/binary/``.
 
 .. code-block:: sh
 
    python -m pip install -e . 'numpyro>=0.19' scipy matplotlib corner
    python example/hmc/injection_recovery.py
 
-The script starts from a rough initial guess and uses the local fit's
-covariance to whiten the sampling coordinates.
-It runs **one chain with 500 warm-up steps and 1,000 retained draws in total**.
-Each model evaluation distributes observation times across six CPU devices
-with JAX ``pmap``;
-the worker count does not multiply the number of draws. This follows the
-time-parallel calculation in the
+Start a fresh process so the script can configure six CPU devices
+before importing microJAX. They share the observation times within
+each model evaluation, following the
 `microlux example <https://github.com/CoastEgo/microlux/blob/master/example/KB0371.py>`_.
-
-Launch the script in a fresh Python process so the CPU devices can be
-configured before importing microJAX. Compilation and the local fit happen
-before the NUTS progress bar starts. Results go to ``results/hmc/binary/``;
-each run replaces that directory. Settings are constants at the top of
-``example/hmc/injection_recovery.py``.
+The local fit runs before the NUTS progress bar
+appears. In the run above, the fit took about 10 seconds and NUTS took
+190 seconds including compilation and warm-up. Generating the posterior
+curves and plots takes additional time.
 
 Data and priors
 ---------------
 
-The data contain 360 uniformly spaced observations from day −30 to day 30,
-about one every 0.167 days (4 hours):
-
-.. code-block:: python
-
-   times = jnp.linspace(-30.0, 30.0, 360)
-
-The flux model is
+Observations are equally spaced from day −30 to day 30. Both the
+injection and the fit use linear limb darkening ``u1=0.5`` and the
+same flux model,
 
 .. math::
 
    F(t) = F_s A(t; t_0,t_E,u_0,q,s,\alpha,\rho) + F_b.
 
-Independent Gaussian noise has a standard deviation of 3% of the injected
-flux at each time. Those error bars stay fixed in the fit. Linear limb
-darkening is fixed at ``u1=0.5``. Injection and fitting use the same microJAX
-model.
+The injected fluxes are :math:`F_s=1` and :math:`F_b=0.2`. Each
+measurement has independent Gaussian noise with a standard deviation
+of 3% of its injected flux. The fit keeps these error bars fixed.
 
-.. list-table:: Injected values and priors
+.. list-table:: Independent priors
    :header-rows: 1
 
-   * - Parameter
-     - Injected value
-     - Prior
-   * - :math:`t_0`
-     - 0 days
-     - Uniform(−1, 1) days
-   * - :math:`t_E`
-     - 10 days
-     - LogUniform(1, 100) days
-   * - :math:`u_0`
-     - 0.1
-     - Uniform(0, 1)
-   * - :math:`q`
-     - 0.001
-     - LogUniform(10⁻⁴, 1)
-   * - :math:`s`
-     - 1.0
-     - LogUniform(0.5, 2)
-   * - :math:`\alpha`
-     - 50°
-     - Uniform(−π, π) radians
-   * - :math:`\rho`
-     - 0.005
-     - LogUniform(10⁻⁴, 0.05)
-   * - :math:`F_s`
-     - 1.0
-     - :math:`\mathcal{N}(0,10^2)`
-   * - :math:`F_b`
-     - 0.2
-     - :math:`\mathcal{N}(0,10^2)`
-
-Prior bounds are given in physical units. The time bounds assume the event epoch
-is known to about one day and the event lasts weeks. The lens
-bounds leave a wide range of mass ratios and source sizes around separations
-of order one Einstein radius. They are rounded choices for this example,
-not intervals fitted around the injected values or the local solution.
-We use nonnegative :math:`u_0` and the full range of :math:`\alpha`.
-The lower tail of :math:`\rho` approaches its prior cutoff; its posterior
-interval depends on this choice when the data do not resolve the source size.
-
-The two flux priors are independent,
-untruncated Gaussians with mean zero and standard deviation 10 in the chosen
-flux units. Their width is fixed independently of the injection and fit.
-
-``PRIOR_BOUNDS`` and ``LOG_INDICES`` define the seven event priors;
-``FLUX_PRIOR_SCALE`` sets the flux-prior standard deviation. ``TRUTH`` and
-``FLUX_TRUTH`` are used only for data generation and recovery comparisons.
-``INITIAL`` starts the local fit and does not define a prior.
+   * - Distribution
+     - Parameters and ranges
+   * - Uniform
+     - :math:`t_0` from −1 to 1 day, :math:`u_0` from 0 to 1,
+       :math:`\alpha` from :math:`-\pi` to :math:`\pi` radians
+   * - Log-uniform
+     - :math:`t_E` from 1 to 100 days, :math:`q` from 10⁻⁴ to 1,
+       :math:`s` from 0.5 to 2, :math:`\rho` from 10⁻⁴ to 0.05
+   * - Gaussian
+     - :math:`F_s` and :math:`F_b`, each with mean zero and standard
+       deviation 10 in the chosen flux units
 
 Marginalizing the fluxes
 ------------------------
 
-For each trial event, let :math:`M=[A,1]` and
-:math:`V=\mathrm{diag}(\sigma^2)`. With
-:math:`\beta=(F_s,F_b)^\mathsf{T}\sim\mathcal{N}(0,\Lambda)` and
-:math:`\Lambda=10^2 I`, integrating over both fluxes gives
+At each trial event :math:`\theta`, form a matrix :math:`M` with columns
+:math:`A(t;\theta)` and 1. The flux model is linear in
+:math:`\beta=(F_s,F_b)^\mathsf{T}`. With measurement covariance
+:math:`V=\mathrm{diag}(\sigma^2)` and prior covariance
+:math:`\Lambda=10^2 I`, integrating over :math:`\beta` gives the
+likelihood for the observed flux vector :math:`f`,
 
 .. math::
 
    p(f\mid\theta) = \mathcal{N}\!\left(f;\,0,\,V+M\Lambda M^\mathsf{T}\right).
 
-Here :math:`f` contains the observed fluxes and :math:`\theta` the seven
-event parameters. The script uses :func:`microjax.likelihood.nll_ulens` to
-evaluate this Gaussian marginal likelihood analytically through a two-by-two system,
-including its determinant term. No numerical integration is needed.
-
-For plotting, the conditional flux posterior is also Gaussian, with
-inverse covariance :math:`B=\Lambda^{-1}+M^\mathsf{T}V^{-1}M` and mean
-:math:`B^{-1}M^\mathsf{T}V^{-1}f`. After NUTS, we draw the two fluxes jointly
-for each saved event sample. These nine-variable samples retain both the
-flux uncertainties and their correlations with the event parameters in
-the corner plot. The model curves use all 1,000 of the same joint samples.
-
-The NumPyro model therefore samples only the seven event parameters:
+The script's ``flux_terms`` function calls :func:`microjax.likelihood.nll_ulens`.
+It solves a two-by-two system and includes the determinant term.
+Only the seven event parameters enter the sampler. The last three
+lines of the NumPyro model add the marginal log likelihood.
 
 .. literalinclude:: ../example/hmc/injection_recovery.py
    :language: python
-   :pyobject: model
+   :start-at: magnification = forward_model(parameters, times)
+   :end-at: numpyro.factor("flux", -nll)
+   :dedent: 4
+
+For each saved event sample, the script draws both fluxes jointly
+from their conditional Gaussian posterior. Its precision is
+:math:`B=\Lambda^{-1}+M^\mathsf{T}V^{-1}M` and its mean is
+:math:`B^{-1}M^\mathsf{T}V^{-1}f`. Both figures use the resulting
+1,000 joint draws.
 
 Initialization and sampling
 ---------------------------
 
-L-BFGS-B finds a local posterior mode from ``INITIAL`` in unbounded logit
-coordinates :math:`z`. Both this fit and NUTS use the marginal likelihood
-and event priors above, including the coordinate-transform Jacobian.
+The script maps each bounded event parameter to a unit interval
+using its prior, then takes the logit to obtain unbounded coordinates
+:math:`z`. Starting from ``INITIAL``, L-BFGS-B finds a local posterior
+mode in these coordinates, including the Jacobian of the transform.
 
-At that solution, the script estimates a covariance :math:`C_{\rm fit}`
-from the fitted flux residuals and transformed prior curvature. The residual
-Jacobian uses ``jax.jacfwd``, following the approach in
-`numpyro-inferutils <https://github.com/kemasuda/numpyro-inferutils>`_.
-This defines the whitened sampling coordinates :math:`w`:
+Following `numpyro-inferutils <https://github.com/kemasuda/numpyro-inferutils>`_,
+the script estimates a local covariance :math:`C_{\rm fit}` from
+the residual Jacobian (``jax.jacfwd``) and the transformed prior curvature.
+To reduce correlations, the sampler works in coordinates :math:`w`
+defined by
 
 .. math::
 
    z = z_{\mathrm{fit}} + Lw, \qquad LL^\mathsf{T} = C_{\mathrm{fit}}.
 
-NUTS starts near :math:`w=0` with an identity mass matrix. Warm-up adapts
-the dense mass matrix and step size, then holds them fixed for the retained
-draws. The whitening transform stays fixed throughout.
-Sampling uses the priors and full marginal likelihood described above.
-
-The sampler uses ``forward_mode_differentiation=True`` for the CPU
-integrator's adaptive loops, ``target_accept_prob=0.9``, and
-``max_tree_depth=10``. The chain explores the mode near the initial solution.
+NUTS starts near :math:`w=0` and adapts its dense mass matrix and step
+size during warm-up. The transformation stays fixed. The CPU integrator
+requires ``forward_mode_differentiation=True``.
 
 Saved output
 ------------
 
-``run.json`` records settings, priors, fit status, seeds, and software versions.
-``summary.json`` contains the parameter intervals and sampler diagnostics.
-``samples.npz`` stores the seven physical parameters with shape ``(1, 1000)``;
-angles remain in radians. These files are saved before the model curves
-are evaluated.
+In ``results/hmc/binary/``, ``run.json`` records the settings and
+``summary.json`` gives the parameter intervals and diagnostics.
+``samples.npz`` holds the event parameters in physical units with
+``alpha`` in radians. In ``curves.npz``, each row of ``flux_draws``
+contains the source and blend fluxes for the corresponding row of
+``model_flux``. The dense plotting grid adds no data to the fit.
 
-``curves.npz`` stores a separate dense time grid, the injected curve, and all
-1,000 posterior flux curves. Its ``flux_draws`` array has shape ``(1000, 2)``:
-each row contains :math:`F_s` and :math:`F_b` for the corresponding saved
-event sample. Rows of ``model_flux`` follow the same sample order.
-The fluxes are conditioned on the observations. Extra plotting times add
-resolution to the figure and do not enter the likelihood.
-
-To redraw the two figures from these saved arrays:
+To redraw the figures from the saved arrays, run
 
 .. code-block:: sh
 
    python example/hmc/plot.py
-
-This does not evaluate microJAX or run NUTS.

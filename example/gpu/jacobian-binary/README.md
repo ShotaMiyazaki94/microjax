@@ -1,35 +1,21 @@
 # Binary-lens Jacobian on GPU
 
-This example calculates a binary-lens light curve and shows how it changes
-with each event parameter. Run it from the repository root with microJAX,
-Matplotlib, and GPU-enabled JAX installed:
+With microJAX, Matplotlib and GPU-enabled JAX installed, run from the repository root.
 
 ```bash
 python example/gpu/jacobian-binary/code/jacobian.py
 ```
 
-The calculation uses `jax.jacfwd` with limb darkening fixed at `u1=0.5`.
+The [CPU binary event](../../cpu/README.md#binary-lens) has 500 observations
+and fixed `u1=0.5`. The seven Jacobian columns follow
+`t0, tE, u0, q, s, alpha, rho`.
 
-The event has `t0=0`, `tE=10` days, `u0=0.1`, `q=0.001`, `s=1`,
-`alpha=50°`, and `rho=0.005`. There are 500 observations from −5 to 10 days.
-Jacobian columns follow `t0, tE, u0, q, s, alpha, rho`.
+![Binary light curve, image geometry and seven forward derivatives](jacobian.png)
 
-![Binary-lens light curve, image geometry, and seven forward derivatives](jacobian.png)
+Use `--quick` for a smaller run, `--u1` for limb darkening and `--n-points`
+for time sampling. The script saves the curves, Jacobian and figures in
+`outputs/` or the directory given by `--output-dir`. In `benchmark.json`,
+the first call includes compilation and later calls reuse it.
 
-The [CPU example](../../cpu/README.md#binary-lens) evaluates the same event
-with `make_binary_lightcurve(backend="cpu")` and produces the same
-panel layout.
-
-## Changing the example
-
-Use `--quick` for a smaller run, `--u1` to change limb darkening, or
-`--n-points` to change the time sampling. `--u1 0` gives a uniform source.
-Run the script with `--help` for all options.
-
-The light curve, Jacobian array, figures, and timing report are saved under
-`outputs/`. Set `--output-dir PATH` to use another directory.
-The timing report separates the first call, which includes compilation,
-from subsequent calls.
-
-For magnification accuracy, see the
-[VBMicrolensing comparison](../compare-binary-vbml/README.md).
+See the [VBMicrolensing comparison](../compare-binary-vbml/README.md)
+for magnification accuracy.
