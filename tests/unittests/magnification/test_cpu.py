@@ -183,14 +183,14 @@ def test_public_forward_jacobian_matches_independent_reference():
 
 def test_ray_through_central_image_keeps_both_illuminated_segments():
     from microjax._magnification.cpu.lens import binary_lens, lens_map
-    from microjax._magnification.cpu.polar import _physical_ray_intervals
+    from microjax._magnification.cpu.polar import _radial_intervals
 
     # On the real axis the equal-mass lens maps the origin and ±sqrt(1.25)
     # to the source centre. The positive ray sees half the central image.
     lens = binary_lens(1.0, 1.0)
     rho = 0.01
-    lo, hi, inside, invalid = _physical_ray_intervals(
-        jnp.array([0.0]), jnp.asarray(0j), rho, lens=lens, refine_roots=True
+    lo, hi, inside, invalid = _radial_intervals(
+        jnp.array([1.0 + 0j]), jnp.asarray(0j), rho, lens=lens, refine_roots=True
     )
     assert invalid[0] == 0
     left, right = lo[inside], hi[inside]

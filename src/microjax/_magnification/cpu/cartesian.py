@@ -3,14 +3,13 @@
 import jax
 import jax.numpy as jnp
 
-from .lens import lens_map
 from .line_roots import (
     line_level_set_coefficients,
     line_level_set_roots,
     paired_intervals,
     real_crossings,
 )
-from .projection_moments import integrate_adaptive_moments, limb_darkening_mu, profile_quadrature
+from .projection_moments import integrate_adaptive_moments, integrate_segments
 from .result import ANGULAR_MOMENT_TOPOLOGY, INVALID_ROOTS
 from .support_events import _critical_event_image_seeds, _observed_critical_events, _refine_support_events
 
@@ -29,29 +28,19 @@ def integrate_cartesian_images(w_center, rho, *, lens, trace, axis, topology_unc
 
 
 def _strip_profile_moments(abscissa, w_center, rho, *, lens, axis):
-    coefficients = jax.vmap(lambda x: line_level_set_coefficients(x * axis, 1j * axis, w_center, rho, lens=lens))(
-        abscissa
-    )
-    roots, real, finite = real_crossings(abscissa * axis, 1j * axis, w_center, rho, lens=lens)
+    offset, direction = abscissa * axis, 1j * axis
+    coefficients = jax.vmap(lambda z: line_level_set_coefficients(z, direction, w_center, rho, lens=lens))(offset)
+    roots, real, finite = real_crossings(offset, direction, w_center, rho, lens)
     residual = jnp.abs(jax.vmap(jnp.polyval)(coefficients, roots))
     valid = real & finite & (residual <= 2.0e-7)
     lower, upper = paired_intervals(roots, valid)
     active = upper > lower
     root_count = jnp.sum(valid, axis=-1, dtype=jnp.int32)
     invalid = jnp.sum((~valid) & real, axis=-1, dtype=jnp.int32) + jnp.mod(root_count, 2)
-    nodes, weights, jacobi_weight = profile_quadrature(w_center.real.dtype)
-
-    def one_strip(x, lo, hi, interval_active):
-        midpoint = 0.5 * (lo + hi)
-        half_width = 0.5 * (hi - lo)
-        ordinate = midpoint[:, None] + half_width[:, None] * nodes[None, :]
-        images = x * axis + ordinate * (1j * axis)
-        mu = limb_darkening_mu(lens_map(images, lens), w_center, rho, interval_active[:, None])
-        profile = half_width * jnp.sum(weights[None, :] * (mu / jacobi_weight[None, :]), axis=-1)
-        return (jnp.sum(jnp.where(interval_active, hi - lo, 0.0)), jnp.sum(jnp.where(interval_active, profile, 0.0)))
-
-    uniform, profile = jax.vmap(one_strip)(abscissa, lower, upper, active)
-    return jnp.stack((uniform, profile), axis=-1), invalid
+    moments = integrate_segments(
+        lower, upper, active, w_center, rho, lens=lens, offset=offset, direction=direction, polar=False
+    )
+    return moments, invalid
 
 
 def _cartesian_support_cells_from_events(

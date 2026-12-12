@@ -10,13 +10,17 @@ import jax.numpy as jnp
 import numpy as np
 from numpy.polynomial import Legendre, Polynomial
 
+from .lens import lens_map
+
 _BUDGET = 84
 _RTOL = 1e-4
 # One common Gauss-Jacobi rule resolves the limb square root on each ray.
 # Twelve nodes retain the thin-image LD case that eight nodes undersample.
 _PROFILE_ANGLES = np.pi * np.arange(12, 0, -1) / 13
 PROFILE_NODES = np.cos(_PROFILE_ANGLES)
-PROFILE_WEIGHTS = np.pi * np.sin(_PROFILE_ANGLES) ** 2 / 13
+# At x = cos(a), the Jacobi weights pi*sin(a)^2/13 divided by sqrt(1-x^2)
+# give the weights below for integrating the brightness directly.
+PROFILE_WEIGHTS = np.pi * np.sin(_PROFILE_ANGLES) / 13
 _GL5_X, _GL5_W = np.polynomial.legendre.leggauss(5)
 _EMBEDDED_INDICES = np.asarray([0, 2, 4])
 _EMBEDDED_X = _GL5_X[_EMBEDDED_INDICES]
@@ -65,13 +69,6 @@ def _kronrod11_rule():
 _GK11_X, _GK11_W = _kronrod11_rule()
 
 
-def profile_quadrature(dtype):
-    """Return the inner rule's nodes, weights, and Jacobi weight at each node."""
-    nodes = jnp.asarray(PROFILE_NODES, dtype=dtype)
-    weights = jnp.asarray(PROFILE_WEIGHTS, dtype=dtype)
-    return nodes, weights, jnp.sqrt((1.0 - nodes) * (1.0 + nodes))
-
-
 def limb_darkening_mu(source_points, w_center, rho, active):
     """Evaluate the square-root term of the linear limb-darkening law."""
     radius = jnp.abs(source_points - w_center) / rho
@@ -79,6 +76,27 @@ def limb_darkening_mu(source_points, w_center, rho, active):
     # Keep sqrt and its derivative finite on inactive lanes and at the limb.
     radicand = jnp.where(inside, (1.0 - radius) * (1.0 + radius), 1.0)
     return jnp.where(inside, jnp.sqrt(radicand), 0.0)
+
+
+def integrate_segments(lower, upper, active, w_center, rho, *, lens, offset, direction, polar):
+    """Integrate area and mu-weighted area along z(t) = offset + t * direction."""
+    nodes = jnp.asarray(PROFILE_NODES, dtype=lower.dtype)
+    weights = jnp.asarray(PROFILE_WEIGHTS, dtype=lower.dtype)
+    midpoint = 0.5 * (lower + upper)
+    half_width = 0.5 * (upper - lower)
+    t = midpoint[..., None] + half_width[..., None] * nodes
+    offset, direction = jnp.broadcast_arrays(offset, direction)
+    images = offset[:, None, None] + t * direction[:, None, None]
+    mu = limb_darkening_mu(lens_map(images, lens), w_center, rho, active[..., None])
+
+    # The area element is dt dx for strips and t dt dtheta for rays.
+    area = upper - lower
+    if polar:
+        area = area * midpoint
+        mu = mu * t
+    profile = half_width * jnp.sum(weights * mu, axis=-1)
+    moments = jnp.stack((area, profile), axis=-1)
+    return jnp.sum(jnp.where(active[..., None], moments, 0.0), axis=-2)
 
 
 def magnification_from_moments(moments, rho, u1):

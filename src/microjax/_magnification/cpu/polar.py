@@ -5,10 +5,9 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 
-from .lens import lens_map
 from .line_roots import line_level_set_roots, paired_intervals, real_crossings
 from .polar_tangency import _angular_trace_endpoints
-from .projection_moments import integrate_adaptive_moments, limb_darkening_mu, profile_quadrature
+from .projection_moments import integrate_adaptive_moments, integrate_segments
 from .result import ANGULAR_MOMENT_EXHAUSTED, ANGULAR_MOMENT_SUPPORT, INVALID_ROOTS
 from .support_events import _critical_event_image_seeds, _event_equations, _observed_critical_events
 
@@ -27,26 +26,16 @@ def integrate_polar_images(w_center, rho, *, lens, trace):
 
 
 def _profile_ray_moments(theta, w_center, rho, *, lens):
-    lower, upper, active, invalid = _physical_ray_intervals(theta, w_center, rho, lens=lens, refine_roots=True)
-    nodes, weights, jacobi_weight = profile_quadrature(w_center.real.dtype)
-
-    def one_angle(angle, lo, hi, inside):
-        midpoint = 0.5 * (lo + hi)
-        half_width = 0.5 * (hi - lo)
-        radius = midpoint[:, None] + half_width[:, None] * nodes[None, :]
-        images = radius * jnp.exp(1j * angle)
-        mu = limb_darkening_mu(lens_map(images, lens), w_center, rho, inside[:, None])
-        smooth = radius * mu / jacobi_weight[None, :]
-        values = half_width * jnp.sum(weights[None, :] * smooth, axis=-1)
-        return jnp.sum(jnp.where(inside, values, 0.0))
-
-    profile = jax.vmap(one_angle)(theta, lower, upper, active)
-    uniform = 0.5 * jnp.sum(jnp.where(active, (upper - lower) * (upper + lower), 0.0), axis=-1)
-    return jnp.stack((uniform, profile), axis=-1), invalid
+    direction = jnp.exp(1j * theta)
+    lower, upper, active, invalid = _radial_intervals(direction, w_center, rho, lens=lens, refine_roots=True)
+    moments = integrate_segments(
+        lower, upper, active, w_center, rho, lens=lens, offset=0j, direction=direction, polar=True
+    )
+    return moments, invalid
 
 
-def _physical_ray_intervals(
-    theta: Array,
+def _radial_intervals(
+    direction: Array,
     w_center: Array,
     rho: Array,
     *,
@@ -55,7 +44,6 @@ def _physical_ray_intervals(
 ) -> tuple[Array, Array, Array, Array]:
     """Classify radial intervals, refining the roots when integrating their brightness moments."""
 
-    direction = jnp.exp(1j * theta)
     if refine_roots:
         radii, real, finite = real_crossings(0.0j, direction, w_center, rho, lens)
     else:
@@ -65,15 +53,15 @@ def _physical_ray_intervals(
     lower, upper = paired_intervals(radii, real & finite)
     lower, upper = jnp.maximum(lower, 0.0), jnp.maximum(upper, 0.0)
     # Nearly coincident roots can enclose a spurious segment. Check the lens map.
-    values = _stable_radial_level_value(theta, 0.5 * (lower + upper), w_center, rho, lens=lens)
+    midpoint = 0.5 * (lower + upper) * direction[:, None]
+    values = _stable_radial_level_value(midpoint, w_center, rho, lens=lens)
     inside = (upper > lower) & (values <= 0)
     invalid = jnp.sum(~finite, axis=-1, dtype=jnp.int32)
     return lower, upper, inside, invalid
 
 
 def _stable_radial_level_value(
-    angles: Array,
-    radii: Array,
+    image: Array,
     w_center: Array,
     rho: Array,
     *,
@@ -81,9 +69,6 @@ def _stable_radial_level_value(
 ) -> Array:
     """Evaluate ``|N| - rho |D|`` without squared-level-set cancellation."""
 
-    trailing = max(0, radii.ndim - angles.ndim)
-    unit = jnp.exp(1j * jnp.reshape(angles, angles.shape + (1,) * trailing))
-    image = radii * unit
     factors = jnp.conj(image[..., None] - lens.positions)
     denominator = jnp.prod(factors, axis=-1)
     numerator = (image - w_center) * denominator
@@ -160,8 +145,8 @@ def _angular_support_cells_from_events(
         angle, enabled = inputs
 
         def evaluate(_):
-            lower, upper, inside, invalid = _physical_ray_intervals(angle[None], w_center, rho, lens=lens)
-            return jnp.any(inside & (upper > lower)), invalid[0]
+            _, _, inside, invalid = _radial_intervals(jnp.exp(1j * angle[None]), w_center, rho, lens=lens)
+            return jnp.any(inside), invalid[0]
 
         return jax.lax.cond(
             enabled,
