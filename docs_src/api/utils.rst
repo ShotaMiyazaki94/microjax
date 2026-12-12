@@ -1,9 +1,25 @@
 Array utilities
 ===============
 
-These helpers support image matching and operations on padded arrays inside
-the solvers. They are usually only needed when working with the lower-level
-image calculations.
+.. py:module:: microjax.utils
 
-.. automodule:: microjax.utils
-   :members:
+.. autofunction:: match_points
+
+Zero-padded arrays
+------------------
+
+.. autofunction:: first_nonzero
+
+.. autofunction:: last_nonzero
+
+.. autofunction:: first_zero
+
+.. autofunction:: min_zero_avoiding
+
+.. autofunction:: max_zero_avoiding
+
+.. autofunction:: mean_zero_avoiding
+
+.. autofunction:: sparse_argsort
+
+.. autofunction:: trapz_zero_avoiding

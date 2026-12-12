@@ -60,29 +60,11 @@ def linear_orbital_motion(
     dalpha_dt: float = 0.0,
     tref: float = 0.0,
 ) -> Tuple[Array, Array]:
-    """Evaluate linear orbital-motion parameters at time ``t``.
+    """Return projected separation and lens-axis angle at times ``t``.
 
-    Parameters
-    ----------
-    t : float or Array
-        Time(s) at which to evaluate the model.
-    s0 : float
-        Binary separation at reference time ``tref``.
-    alpha0 : float
-        Lens-axis angle at reference time ``tref`` (radians).
-    ds_dt : float, optional
-        Time derivative of the separation.
-    dalpha_dt : float, optional
-        Time derivative of the lens-axis angle (radians per unit time).
-    tref : float, optional
-        Reference time where ``s = s0`` and ``alpha = alpha0``.
-
-    Returns
-    -------
-    s_t : Array
-        Separation evaluated at ``t``.
-    alpha_t : Array
-        Lens-axis angle evaluated at ``t``.
+    The values at ``tref`` are ``s0`` in Einstein radii and ``alpha0`` in
+    radians. The constant rates ``ds_dt`` and ``dalpha_dt`` use the same
+    time unit as ``t``.
     """
     t = jnp.asarray(t)
     dt = t - jnp.asarray(tref, dtype=t.dtype)
@@ -97,19 +79,9 @@ linear_orbital_motion_jit = jax.jit(linear_orbital_motion)
 
 
 def to_rotating_lens_frame(w: complex | Array, alpha: float | Array) -> Array:
-    """Rotate source-plane coordinates into the instantaneous lens frame.
+    """Rotate a complex sky position ``w`` by the negative lens-axis angle in radians.
 
-    Parameters
-    ----------
-    w : complex or Array
-        Source-plane coordinates in a fixed sky frame.
-    alpha : float or Array
-        Lens-axis angle(s) in the same frame (radians).
-
-    Returns
-    -------
-    Array
-        Rotated coordinates ``w * exp(-1j * alpha)`` aligned with the lens axis.
+    The result ``w * exp(-1j * alpha)`` has the lens axis along the real axis.
     """
     w = jnp.asarray(w)
     alpha = jnp.asarray(alpha)
@@ -125,33 +97,10 @@ def linear_orbital_motion_state(
     dalpha_dt: float = 0.0,
     tref: float = 0.0,
 ) -> Tuple[Array, Array, Array]:
-    """Evaluate linear orbital motion and rotate a trajectory to lens frame.
+    """Apply :func:`linear_orbital_motion` to a fixed sky trajectory ``w``.
 
-    Parameters
-    ----------
-    t : float or Array
-        Time(s) corresponding to ``w``.
-    w : complex or Array
-        Source-plane coordinates in a fixed sky frame.
-    s0 : float
-        Binary separation at reference time ``tref``.
-    alpha0 : float
-        Lens-axis angle at reference time ``tref`` (radians).
-    ds_dt : float, optional
-        Time derivative of separation.
-    dalpha_dt : float, optional
-        Time derivative of lens-axis angle (radians per unit time).
-    tref : float, optional
-        Reference time where ``s = s0`` and ``alpha = alpha0``.
-
-    Returns
-    -------
-    w_lens : Array
-        Coordinates rotated into the instantaneous lens frame.
-    s_t : Array
-        Time-dependent separation.
-    alpha_t : Array
-        Time-dependent lens-axis angle.
+    Returns ``(w_lens, s_t, alpha_t)`` with the source rotated into the
+    instantaneous lens frame.
     """
     s_t, alpha_t = linear_orbital_motion(
         t=t, s0=s0, alpha0=alpha0, ds_dt=ds_dt, dalpha_dt=dalpha_dt, tref=tref
@@ -227,50 +176,16 @@ def circular_orbital_motion_3d(
     w3: float = 0.0,
     tref: float = 0.0,
 ) -> Tuple[Array, Array, Array]:
-    """Evaluate circular 3D orbital motion (VBBinaryLensing parameterization).
+    """Evaluate a circular orbit in the VBBinaryLensing convention.
 
-    This follows the same circular-orbit mapping used in
-    ``VBBinaryLensing::BinaryLightCurveOrbital``. The input velocity-like
-    parameters are the standard VBBinaryLensing definitions:
+    At ``tref`` the projected separation is ``s0`` and the lens-axis angle
+    is ``alpha0`` in radians. The rates ``w1 = (ds/dt)/s``, ``w2 = d(alpha)/dt``
+    and ``w3 = (ds_z/dt)/s`` use the same time unit as ``t``. In the 3D
+    branch the VBBinaryLensing convention imposes a small positive floor
+    on ``w3`` when computing the orbital geometry.
 
-    - ``w1 = (1/s) * ds/dt``
-    - ``w2 = d(alpha)/dt``
-    - ``w3 = (1/s) * ds_z/dt``
-
-    where ``s`` is projected separation and ``s_z`` is the line-of-sight
-    separation component.
-
-    Notes
-    -----
-    For strict compatibility with the current VBBinaryLensing implementation,
-    ``w3`` is internally floored to a small positive value in the full 3D
-    branch (``w1^2 + w3^2 > 0``), matching the original C++ guard.
-
-    Parameters
-    ----------
-    t : float or Array
-        Time(s) at which to evaluate the model.
-    s0 : float
-        Projected binary separation at ``tref``.
-    alpha0 : float
-        Lens-axis angle at ``tref`` in radians.
-    w1 : float, optional
-        Fractional projected-separation rate ``(1/s) ds/dt``.
-    w2 : float, optional
-        Position-angle rate ``d(alpha)/dt`` in radians per unit time.
-    w3 : float, optional
-        Fractional line-of-sight-separation rate ``(1/s) ds_z/dt``.
-    tref : float, optional
-        Reference time at which ``s=s0`` and ``alpha=alpha0``.
-
-    Returns
-    -------
-    s_t : Array
-        Projected separation at each time.
-    alpha_t : Array
-        Projected lens-axis angle (radians).
-    sz_t : Array
-        Line-of-sight separation component ``s_z`` at each time.
+    Returns ``(s_t, alpha_t, sz_t)``, the projected separation, position
+    angle in radians and line-of-sight separation at each time.
     """
     t = jnp.asarray(t)
     dtype = t.dtype
@@ -310,33 +225,10 @@ def circular_orbital_motion_3d_state(
     w3: float = 0.0,
     tref: float = 0.0,
 ) -> Tuple[Array, Array, Array, Array]:
-    """Evaluate circular 3D orbital motion and rotate trajectory to lens frame.
+    """Apply :func:`circular_orbital_motion_3d` to a fixed sky trajectory ``w``.
 
-    Parameters
-    ----------
-    t : float or Array
-        Time(s) corresponding to ``w``.
-    w : complex or Array
-        Source-plane coordinates in a fixed sky frame.
-    s0 : float
-        Projected binary separation at ``tref``.
-    alpha0 : float
-        Lens-axis angle at ``tref`` (radians).
-    w1, w2, w3 : float, optional
-        Circular 3D orbital-motion rates in VBBinaryLensing convention.
-    tref : float, optional
-        Reference time where ``s=s0`` and ``alpha=alpha0``.
-
-    Returns
-    -------
-    w_lens : Array
-        Coordinates rotated into the instantaneous lens frame.
-    s_t : Array
-        Projected separation as a function of time.
-    alpha_t : Array
-        Time-dependent projected lens-axis angle.
-    sz_t : Array
-        Time-dependent line-of-sight separation component.
+    Returns ``(w_lens, s_t, alpha_t, sz_t)`` with the source rotated into
+    the instantaneous lens frame.
     """
     s_t, alpha_t, sz_t = circular_orbital_motion_3d(
         t=t,
@@ -439,39 +331,17 @@ def elliptic_orbital_motion_3d(
     tref: float = 0.0,
     kepler_newton_iter: int = 10,
 ) -> Tuple[Array, Array, Array]:
-    """Evaluate Keplerian 3D orbital motion (VBBinaryLensing compatible).
+    """Evaluate an elliptic orbit in the VBBinaryLensing Kepler convention.
 
-    This matches the orbital geometry used by
-    ``VBBinaryLensing::BinaryLightCurveKepler`` and returns projected
-    separation, projected lens-axis angle, and line-of-sight separation.
+    At ``tref``, ``s0``, ``alpha0`` and the three rates use the same
+    conventions as :func:`circular_orbital_motion_3d`. The additional
+    parameters are the line-of-sight separation relative to the projected
+    separation (``szs``) and the semimajor axis relative to the instantaneous
+    3D separation (``ar``). The three rates must define a nondegenerate orbit.
+    ``kepler_newton_iter`` sets the fixed iteration count for Kepler's equation.
 
-    Parameters
-    ----------
-    t : float or Array
-        Time(s) where the orbit is evaluated.
-    s0 : float
-        Projected binary separation parameter used by VBBinaryLensing Kepler model.
-    alpha0 : float
-        Baseline angle parameter used in VBBinaryLensing Kepler model.
-    w1, w2, w3 : float, optional
-        Orbital-motion rates as defined by VBBinaryLensing.
-    szs : float, optional
-        Line-of-sight separation ratio parameter used by VBBinaryLensing.
-    ar : float, optional
-        Keplerian shape parameter used by VBBinaryLensing.
-    tref : float, optional
-        Reference epoch equivalent to VBBinaryLensing ``t0_par``.
-    kepler_newton_iter : int, optional
-        Number of fixed Newton iterations for Kepler's equation.
-
-    Returns
-    -------
-    s_t : Array
-        Projected separation as a function of time.
-    alpha_t : Array
-        Projected lens-axis angle as a function of time.
-    sz_t : Array
-        Line-of-sight separation component as a function of time.
+    Returns ``(s_t, alpha_t, sz_t)``, the projected separation, position
+    angle in radians and line-of-sight separation at each time.
     """
     t = jnp.asarray(t)
     dtype = t.dtype
@@ -527,7 +397,11 @@ def elliptic_orbital_motion_3d_state(
     tref: float = 0.0,
     kepler_newton_iter: int = 10,
 ) -> Tuple[Array, Array, Array, Array]:
-    """Evaluate Keplerian 3D orbital motion and rotate trajectory to lens frame."""
+    """Apply :func:`elliptic_orbital_motion_3d` to a fixed sky trajectory ``w``.
+
+    Returns ``(w_lens, s_t, alpha_t, sz_t)`` with the source rotated into
+    the instantaneous lens frame.
+    """
     s_t, alpha_t, sz_t = elliptic_orbital_motion_3d(
         t=t,
         s0=s0,

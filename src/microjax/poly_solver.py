@@ -201,13 +201,7 @@ def _self_inversive_root_jvp(solver, primals, tangents):
 
 @custom_jvp
 def poly_roots_EA_self_inversive_fixed(coeffs: jax.Array) -> jax.Array:
-    """Solve one polynomial with 32 fixed GPU-friendly EA steps.
-
-    This schedule is intended for large homogeneous first-pass batches. Rare
-    failures remain explicit in downstream residual checks and can be compacted
-    into the robust 40-step schedule instead of making every GPU lane pay its
-    cost.
-    """
+    """Solve one self-inversive polynomial in 32 fixed Ehrlich–Aberth steps."""
 
     return _poly_roots_EA_self_inversive_impl(
         coeffs, _FIXED_EA_ITERATIONS
@@ -270,33 +264,15 @@ def poly_roots_EA(
     tol: float = 1e-12,
     max_iter: int = _DEFAULT_MAX_ITER,
 ) -> jax.Array:
-    """Compute all roots via the Ehrlich–Aberth method with early stopping.
+    """Find all roots of a single polynomial using the Ehrlich–Aberth method.
 
-    Parameters
-    ----------
-    coeffs : jax.Array
-        Polynomial coefficients with shape ``(n+1,)`` in ``polyval`` order
-        (``c0 * x**n + ... + cn``). Real or complex values are supported.
-    initial_roots : Optional[jax.Array], optional
-        Complex initial guesses with shape ``(n,)``. When ``None`` (default),
-        the solver places points uniformly on the circle defined by a Cauchy
-        bound.
-    tol : float, optional
-        Absolute update tolerance per root. A root is considered converged when
-        ``abs(delta) <= tol``. Defaults to ``1e-12``.
-    max_iter : int, optional
-        Maximum number of iterations. Defaults to ``_DEFAULT_MAX_ITER``.
+    Pass a real or complex coefficient vector of length ``n+1`` and,
+    optionally, ``n`` complex initial guesses. The default initial guesses
+    lie on a circle given by the Cauchy bound. Iteration stops at the
+    absolute update tolerance ``tol`` or after ``max_iter`` steps.
 
-    Returns
-    -------
-    jax.Array
-        Complex roots with shape ``(n,)`` in unspecified order.
-
-    Notes
-    -----
-    Reverse/forward automatic differentiation is supported via implicit
-    differentiation (``custom_jvp``); gradients do not depend on the number of
-    Ehrlich–Aberth iterations executed.
+    The result contains ``n`` complex roots in unspecified order. JAX
+    differentiates simple roots implicitly.
     """
     coeffs = _as_complex(coeffs)
     n = coeffs.shape[0] - 1
@@ -370,27 +346,10 @@ def poly_roots_EA_multi(
     tol: float = 1e-12,
     max_iter: int = _DEFAULT_MAX_ITER,
 ) -> jax.Array:
-    """Vectorized EA solver for batches of polynomials.
+    """Apply :func:`poly_roots_EA` to each row of a ``(batch, n+1)`` matrix.
 
-    Parameters
-    ----------
-    coeffs_matrix : jax.Array
-        Coefficient array with shape ``[..., n+1]``.
-    custom_init : bool, optional
-        Use ``initial_roots_matrix`` as initial guesses when ``True``.
-    initial_roots_matrix : Optional[jax.Array], optional
-        Initial guesses with shape ``[..., n]`` if ``custom_init`` is ``True``.
-    tol : float, optional
-        Absolute update tolerance per root; forwarded to
-        :func:`poly_roots_EA`. Defaults to ``1e-12``.
-    max_iter : int, optional
-        Maximum number of iterations per root; forwarded to
-        :func:`poly_roots_EA`. Defaults to ``_DEFAULT_MAX_ITER``.
-
-    Returns
-    -------
-    jax.Array
-        Roots with shape ``[..., n]``.
+    The result has shape ``(batch, n)``. Set ``custom_init=True`` to supply
+    ``initial_roots_matrix`` with the same shape as the result.
     """
     if custom_init:
         return jax.vmap(lambda c, r: poly_roots_EA(c, r, tol, max_iter))(coeffs_matrix, initial_roots_matrix)
@@ -404,23 +363,12 @@ def poly_roots(
     custom_init: bool = False,
     roots_init: Optional[jax.Array] = None,
 ) -> jax.Array:
-    """Find all roots for a batch of polynomials using EA with early stop.
+    """Return the complex roots of one polynomial or a batch, in unspecified order.
 
-    Parameters
-    ----------
-    coeffs : jax.Array
-        Coefficient array with shape ``[..., n+1]`` in ``polyval`` order. Real
-        or complex values are supported.
-    custom_init : bool, optional
-        Pass ``True`` to feed ``roots_init`` as custom initial guesses.
-    roots_init : Optional[jax.Array], optional
-        Initial guesses with shape ``[..., n]`` used when ``custom_init`` is
-        ``True``.
-
-    Returns
-    -------
-    jax.Array
-        Complex roots with shape ``[..., n]`` in unspecified order.
+    Coefficients have shape ``(..., n+1)`` for degree ``n``. Supply the
+    highest power first. The result has shape ``(..., n)``. To start from
+    known roots, set ``custom_init=True`` and pass ``roots_init`` with the
+    same shape as the result.
     """
     ncoeffs = coeffs.shape[-1]
     output_shape = coeffs.shape[:-1] + (ncoeffs - 1,)

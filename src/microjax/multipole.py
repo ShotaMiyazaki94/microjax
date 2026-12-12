@@ -242,40 +242,17 @@ def mag_hexadecapole(
     nlenses: int = 2,
     **params,
 ) -> Tuple[jax.Array, jax.Array]:
-    """Evaluate the hexadecapole approximation for finite-source magnification.
+    """Approximate finite-source magnification through fourth order in ``rho``.
 
-    Parameters
-    ----------
-    z : jax.Array
-        Complex image locations with shape ``(N_images, ...)``.
-    z_mask : jax.Array
-        Boolean mask with the same shape as ``z`` selecting valid image
-        branches (typically output of :func:`microjax.point_source._images_point_source`).
-    rho : float
-        Source radius in Einstein units.
-    u1 : float, optional
-        Linear limb-darkening coefficient. Defaults to ``0`` (uniform source).
-    nlenses : int, optional
-        Number of lenses (2 or 3). Defaults to 2.
-    **params
-        Additional lens parameters in the mid-point coordinate system. For
-        binaries this expects ``a`` and ``e1``; for triples ``a``, ``r3``,
-        ``e1`` and ``e2`` in addition to any other configuration details.
+    Pass image positions ``z`` in the binary midpoint frame with the image
+    index first. The boolean mask ``z_mask`` has the same shape and selects
+    physical images. ``u1`` is the linear limb-darkening coefficient.
 
-    Returns
-    -------
-    mu : jax.Array
-        Finite-source magnification obtained by summing the point-source term
-        with quadrupole and hexadecapole corrections over all valid images.
-    residual : jax.Array
-        Diagnostic amplitude (absolute quadrupole + hexadecapole contribution)
-        that can be used to gauge when the approximation may be insufficient.
+    Lens parameters follow :func:`microjax.point_source.lens_eq`. For a triple
+    you can also supply ``r3_complex`` in place of ``r3`` and ``psi``.
 
-    Notes
-    -----
-    The implementation follows Cassan et al. (2017), computing the multipole
-    moments via the complex quantities ``W_k`` and applying limb-darkening
-    corrections through the ``Gamma`` parameter.
+    Returns the magnification and the sum of the absolute quadrupole and
+    hexadecapole corrections over the images, following Cassan et al. (2017).
     """
 
     if nlenses not in (2, 3):

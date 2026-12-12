@@ -1,12 +1,10 @@
 Finite-source magnification
 ===========================
 
-Choose CPU or GPU when creating a light-curve function, then call
-``lightcurve(parameters, times, u1=...)``. See :doc:`../usage` for
-a worked binary event and :doc:`../autodiff` for parameter derivatives.
-For an illustrated account of the CPU calculation, see :doc:`../finite_source_cpu`.
-The position-based functions below support custom source trajectories.
-CPU is the default; use ``backend="gpu"`` to select the GPU implementation.
+Use observation times for a static event or
+:ref:`source positions <source-position-api>` for a custom trajectory.
+The default is ``backend="cpu"``. See :doc:`../usage` for a binary event
+and :doc:`../finite_source_cpu` for the image integration.
 
 Event light curves
 ------------------
@@ -30,36 +28,28 @@ Event light curves
    * - ``alpha``
      - Trajectory angle from the binary axis, in radians.
 
-The static models keep the lens positions fixed and use a straight-line
-source trajectory. The binary model uses seven parameters in the order
-``[t0, tE, u0, q, s, alpha, rho]``. The static triple model appends
-``[q3, r3, psi]``, giving ten parameters. Values are in physical units, with
-angles in radians. Pass ``u1`` separately; it is not part of the array.
-The lens and source conventions are given below.
-
-With a one-dimensional parameter array, ``jax.jacfwd`` returns a Jacobian
-whose columns follow that order and whose rows correspond to the times.
+Pass the linear limb-darkening coefficient ``u1`` separately. In the
+:doc:`Jacobian <../autodiff>`, each row corresponds to one observation
+and the columns follow the event parameter order above.
 
 .. _source-position-api:
 
 Source-position functions
 -------------------------
 
-For trajectories including parallax, or source positions calculated
-elsewhere, use the position-based functions. For example:
+Supply a one-dimensional complex array ``w = x + 1j*y`` and fixed lens
+parameters. For annual parallax, see :doc:`trajectory`.
 
 .. code-block:: python
 
+   import jax
+   jax.config.update("jax_enable_x64", True)
+
+   import jax.numpy as jnp
    import microjax as mj
 
-   mag = mj.make_mag_binary(backend="cpu")
-   A = mag(w, rho=0.005, s=1.0, q=0.001, u1=0.5)
-
-Here ``w`` is a one-dimensional complex array of positions ``x + 1j*y``.
-The result has one magnification per position. The module-level ``mj.mag_binary`` and
-``mj.mag_triple`` use the CPU integrator. Use ``make_mag_binary`` or
-``make_mag_triple`` to choose CPU or GPU; the returned function takes the
-same physical arguments and returns the same kind of array.
+   w = jnp.array([1.0 + 1.0j, -0.06 + 0.04j])
+   A = mj.mag_binary(w, rho=0.05, s=1.0, q=0.3, u1=0.5)
 
 .. autofunction:: microjax.mag_binary
 
@@ -99,18 +89,16 @@ of lenses 1 and 2, whose positions on the real axis are
    * - ``q3``
      - Third-lens mass ratio :math:`m_3/m_1`.
    * - ``r3``, ``psi``
-     - Third-lens distance and angle from the binary midpoint; ``psi`` is in radians.
+     - Distance and angle (radians) of lens 3 from the midpoint of lenses 1 and 2.
 
-For a triple lens, the source origin stays at the centre of mass of the
-first two lenses. The third lens is at
+For a triple lens, the same origin gives
 
 .. math::
 
    z_3 = r_3 e^{i\psi} + \frac{s(1-q)}{2(1+q)}.
 
-Use positive source radius, separation, and mass ratios, with distinct lens
-positions. For a two-lens model, use ``mag_binary`` directly. For a point
-source, use :doc:`mag_point_source <point_source>`.
+Use distinct lens positions and positive values of ``rho``, ``s``, and the
+mass ratios. For a point source use :func:`~microjax.point_source.mag_point_source`.
 
 The source brightness follows
 
@@ -120,17 +108,30 @@ The source brightness follows
    \qquad 0 \le r \le \rho.
 
 Its disk-average brightness is proportional to :math:`1-u_1/3`, which is
-included in the magnification normalization. ``u1=0`` gives a uniform disk;
-``0 < u1 <= 1`` darkens the limb.
+included in the magnification normalization.
+
+.. _cpu-status:
+
+CPU result and status
+---------------------
+
+Set ``return_info=True`` when creating a CPU function. Inspect
+``result.status != 0`` to find observations where the solver detected
+a problem with image geometry, root finding, integration limits or a
+non-finite value. The solver retains its estimate. A zero status gives
+no bound on the magnification error.
+
+.. autoclass:: microjax.CpuMagnificationResult
+   :members: magnification, status
 
 .. _gpu-configuration:
 
 GPU configuration
 -----------------
 
-Pass a configuration object when creating a function, for example
-``make_binary_lightcurve(backend="gpu", config=BinaryMagConfig(source_tile_size=256))``.
-The CPU integrator uses internal settings and does not accept ``config``.
+With ``backend="gpu"``, optionally pass the matching configuration as ``config``.
+The GPU returns ``NaN`` for detected failures. Only the CPU supports
+``return_info=True``.
 
 .. list-table::
    :header-rows: 1
@@ -145,27 +146,12 @@ The CPU integrator uses internal settings and does not accept ``config``.
    * - ``radial_chunk_size``
      - Number of radial image regions evaluated together within each position.
 
-The two batch sizes affect speed and memory use, but do not change accuracy.
-Changing a configuration triggers a new JAX compilation.
+The two batch sizes control memory use and throughput. JAX compiles a
+separate GPU calculation for each configuration and fixed value of ``u1``.
+See :doc:`../working_with_jax` for an example.
 
 .. autoclass:: microjax.BinaryMagConfig
    :no-members:
 
 .. autoclass:: microjax.TripleMagConfig
    :no-members:
-
-CPU result and status
----------------------
-
-Set ``backend="cpu", return_info=True`` when creating a function to return
-a ``CpuMagnificationResult``. Its ``magnification`` and ``status`` arrays
-have one entry per observation time or source position.
-
-.. autoclass:: microjax.CpuMagnificationResult
-   :members: magnification, status
-
-A zero status means no calculation problem was detected. Nonzero flags
-indicate difficulty locating or integrating the images, an integration
-limit being reached, or a non-finite result. The calculated magnification
-is retained. The status does not estimate the magnification error. The GPU
-implementation returns ``NaN`` for detected calculation failures.

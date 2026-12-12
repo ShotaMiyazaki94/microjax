@@ -1,22 +1,21 @@
 Point sources and caustics
 ==========================
 
-Use ``mag_point_source`` when the source can be treated as a point. It takes
-the same lens parameters and source coordinates as the finite-source model,
-with ``nlenses=2`` or ``nlenses=3`` selecting the lens system.
-``critical_and_caustic_curves`` returns the curves used in the example
-geometry plots.
+The first two functions use the :ref:`finite-source coordinates <lens-coordinates>`.
 
 .. autofunction:: microjax.point_source.mag_point_source
 
 .. autofunction:: microjax.point_source.critical_and_caustic_curves
 
+.. _midpoint-frame:
+
 Lens mapping
 ------------
 
-These lower-level functions map image positions to the source plane and
-evaluate the lens-mapping Jacobian. They use the midpoint coordinates and
-mass fractions described in their arguments.
+These functions use the **midpoint** of lenses 1 and 2 as the origin.
+Subtract :math:`s(1-q)/[2(1+q)]` from a centre-of-mass coordinate to
+convert it to this frame. The secondary is at ``+a`` and the primary at
+``-a``, with ``a = s/2``.
 
 .. autofunction:: microjax.point_source.lens_eq
 

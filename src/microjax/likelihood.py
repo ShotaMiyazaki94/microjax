@@ -28,39 +28,16 @@ from jax.scipy.linalg import cho_solve, solve
 Array = jnp.ndarray
 
 def linear_chi2(x: Array, y: Array, err: Union[float, Array] = 0.0) -> Tuple[float, float, float, float, float]:
-    """Weighted linear fit ``y ≈ a + b x`` and chi-squared.
+    """Fit ``y = b*x + a`` by weighted least squares.
 
-    Performs a closed-form, weighted least-squares fit with independent
-    Gaussian errors. If any entry of ``err`` is 0 (default), that point is
-    treated as unweighted with weight 1.0.
+    Pass one-dimensional arrays of equal length for ``x``, ``y`` and the
+    standard deviations ``err``. For equal weights use ``jnp.ones_like(y)``.
+    The current implementation requires an explicit array for ``err``
+    even when the uncertainty is constant. Nonpositive entries receive
+    unit weight.
 
-    Parameters
-    ----------
-    x : jnp.ndarray, shape (n,)
-        Predictor values.
-    y : jnp.ndarray, shape (n,)
-        Observed responses.
-    err : float or jnp.ndarray, shape (n,), optional
-        Per-point standard deviation. A scalar broadcasts to all points. Zeros
-        are replaced by 1.0 in the weights.
-
-    Returns
-    -------
-    b : float
-        Best-fit slope.
-    be : float
-        Standard error on the slope.
-    a : float
-        Best-fit intercept.
-    ae : float
-        Standard error on the intercept.
-    chi2 : float
-        Chi-squared of the fit evaluated at the best-fit parameters.
-
-    Notes
-    -----
-    The solution minimizes ``sum_i w_i (y_i - a - b x_i)^2`` with
-    ``w_i = 1/err_i^2`` when ``err_i > 0`` else ``w_i = 1``.
+    Returns ``(b, be, a, ae, chi2)``, giving the slope and its standard
+    error, the intercept and its standard error, and the minimum chi-square.
     """
     wt = jnp.where(err > 0, 1.0 / (err ** 2), 1.0)
     sumw = jnp.sum(wt)
@@ -87,38 +64,15 @@ def nll_ulens(
     sigma2_fs: float,
     sigma2_fb: float,
 ) -> float:
-    """Negative log-likelihood with diagonal noise and diagonal priors.
+    """Marginal negative log likelihood for independent Gaussian errors.
 
-    Assumes a linear flux model ``flux ≈ M @ [fs, fb]`` with independent
-    observational errors ``C = diag(sigma2_obs)`` and independent zero-mean
-    Gaussian priors on ``fs`` and ``fb`` with variances ``sigma2_fs`` and ``sigma2_fb``.
-    All integrals over ``fs, fb`` are done analytically, yielding the standard
-    marginalized Gaussian NLL, omitting the constant ``n/2 * log(2*pi)``.
+    For ``n`` observations, pass the flux vector, the ``(n, 2)`` design matrix
+    ``M`` and the vector of observational variances ``sigma2_obs``. The source
+    and blend fluxes have independent, zero-mean Gaussian priors with
+    variances ``sigma2_fs`` and ``sigma2_fb``.
 
-    Parameters
-    ----------
-    flux : jnp.ndarray, shape (n,)
-        Observed fluxes.
-    M : jnp.ndarray, shape (n, 2)
-        Design matrix with columns ``[m_fs, 1]`` where ``m_fs`` is the source
-        model term and the constant column captures blend flux.
-    sigma2_obs : jnp.ndarray, shape (n,)
-        Observational variances (diagonal of the noise covariance).
-    sigma2_fs : float
-        Prior variance for source flux ``fs``.
-    sigma2_fb : float
-        Prior variance for blend flux ``fb``.
-
-    Returns
-    -------
-    nll : float
-        Negative log-likelihood value.
-
-    Notes
-    -----
-    The expression equals 0.5 * (mahalanobis + log|C| + log|Lambda| + log|A|)
-    where ``A = M^T C^{-1} M + Lambda^{-1}`` and ``Lambda`` is diagonal with
-    entries ``[sigma2_fs, sigma2_fb]``.
+    The result includes the determinant term and omits the constant
+    ``n/2 * log(2*pi)``.
     """
     prior_variance = jnp.array([sigma2_fs, sigma2_fb])
     precision = M.T @ (M / sigma2_obs[:, None]) + jnp.diag(1 / prior_variance)
@@ -143,36 +97,14 @@ def nll_ulens_general(
     mu: Array,
     Lambda: Array,
 ) -> float:
-    """Negative log-likelihood with full-rank noise and Gaussian priors.
+    """Marginal negative log likelihood with a full covariance matrix.
 
-    Generalizes :func:`nll_ulens` to non-diagonal observational covariance
-    ``C`` and an arbitrary Gaussian prior ``N(mu, Lambda)`` over ``[fs, fb]``.
-    The result is the marginalized NLL after integrating out the linear
-    parameters analytically.
-
-    Parameters
-    ----------
-    flux : jnp.ndarray, shape (n,)
-        Observed fluxes.
-    M : jnp.ndarray, shape (n, 2)
-        Design matrix mapping ``[fs, fb]`` to the model flux.
-    C : jnp.ndarray, shape (n, n)
-        Observational covariance matrix (symmetric positive definite).
-    mu : jnp.ndarray, shape (2,)
-        Prior mean for ``[fs, fb]``.
-    Lambda : jnp.ndarray, shape (2, 2)
-        Prior covariance for ``[fs, fb]`` (symmetric positive definite).
-
-    Returns
-    -------
-    nll : float
-        Negative log-likelihood value.
-
-    Notes
-    -----
-    Defines ``A = Lambda^{-1} + M^T C^{-1} M`` and posterior mean
-    ``m = A^{-1} M^T C^{-1} (flux - M mu)``. The NLL equals
-    ``0.5 * ( (flux - M mu)^T C^{-1} (flux - M mu) - m^T A m + log|C| + log|Lambda| + log|A| )``.
+    As in :func:`nll_ulens`, ``M`` has one row per observation and two
+    columns for source and blend flux. Pass the observational covariance
+    ``C`` with shape ``(n, n)``, the prior mean ``mu`` with shape ``(2,)``
+    and the prior covariance ``Lambda`` with shape ``(2, 2)``. Both covariance
+    matrices must be symmetric positive definite. The same additive
+    constant is omitted.
     """
     # Inverse of prior covariance
     Lambda_inv = jnp.linalg.inv(Lambda)            # shape (2, 2)

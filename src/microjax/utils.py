@@ -28,24 +28,11 @@ from jax import lax
 Array = jnp.ndarray
 
 def match_points(a: Array, b: Array) -> Array:
-    """Greedy nearest-neighbour matching between two point sets.
+    """Match two one-dimensional arrays of complex points.
 
-    The algorithm iterates over ``a`` and, for each element, picks the closest
-    unused element of ``b``.  It does **not** solve the optimal assignment
-    problem but provides a fast, deterministic ordering that is sufficient for
-    tracking lens images across sampling steps.
-
-    Parameters
-    ----------
-    a : Array
-        One-dimensional complex array of source points.
-    b : Array
-        One-dimensional complex array of candidate points to match against.
-
-    Returns
-    -------
-    Array
-        Indices that permute ``b`` into the greedy match order of ``a``.
+    For each point in ``a``, choose the nearest unused point in ``b``.
+    The returned indices reorder ``b`` to match ``a``. This greedy assignment
+    depends on the order of ``a``.
     """
     # First guess
     vals = jnp.argsort(jnp.abs(b - a[:, None]), axis=1)
@@ -60,40 +47,12 @@ def match_points(a: Array, b: Array) -> Array:
 
 
 def first_nonzero(x: Array, axis: int = 0) -> Array:
-    """Return the index of the first non-zero entry along ``axis``.
-
-    Parameters
-    ----------
-    x : Array
-        Input array.
-    axis : int, optional
-        Axis along which to search. Defaults to 0.
-
-    Returns
-    -------
-    Array
-        Index of the first non-zero entry. If no entry is non-zero the result is
-        ``0``.
-    """
+    """Return the first nonzero index along ``axis``, or 0 if none exists."""
     return jnp.argmax(x != 0.0, axis=axis)
 
 
 def last_nonzero(x: Array, axis: int = 0) -> Array:
-    """Return the index of the last non-zero entry along ``axis``.
-
-    Parameters
-    ----------
-    x : Array
-        Input array.
-    axis : int, optional
-        Axis along which to search. Defaults to 0.
-
-    Returns
-    -------
-    Array
-        Index of the last non-zero entry. If all entries are zero the result is
-        ``0``.
-    """
+    """Return the last nonzero index in a one-dimensional array, or 0 if all entries are zero."""
     return lax.cond(
         jnp.any(x, axis=axis),  # if any non-zero
         lambda: (x.shape[axis] - 1)
@@ -103,36 +62,12 @@ def last_nonzero(x: Array, axis: int = 0) -> Array:
 
 
 def first_zero(x: Array, axis: int = 0) -> Array:
-    """Return the index of the first zero entry along ``axis``.
-
-    Parameters
-    ----------
-    x : Array
-        Input array.
-    axis : int, optional
-        Axis along which to search. Defaults to 0.
-
-    Returns
-    -------
-    Array
-        Index of the first zero entry. If no entry is zero the result is ``0``.
-    """
+    """Return the first zero index along ``axis``, or 0 if none exists."""
     return jnp.argmax(x == 0.0, axis=axis)
 
 
 def min_zero_avoiding(x: Array) -> Array:
-    """Minimum value of ``x`` while skipping zeros.
-
-    Parameters
-    ----------
-    x : Array
-        One-dimensional input array.
-
-    Returns
-    -------
-    Array
-        Minimum non-zero value if present, otherwise ``0``.
-    """
+    """Return the smallest nonzero entry in a one-dimensional array, or 0 if all entries are zero."""
     x = jnp.sort(x)
     min_x = jnp.min(x)
     cond = min_x == 0.0
@@ -140,18 +75,7 @@ def min_zero_avoiding(x: Array) -> Array:
 
 
 def max_zero_avoiding(x: Array) -> Array:
-    """Maximum value of ``x`` while skipping zeros.
-
-    Parameters
-    ----------
-    x : Array
-        One-dimensional input array.
-
-    Returns
-    -------
-    Array
-        Maximum non-zero value if present, otherwise ``0``.
-    """
+    """Return the largest nonzero entry in a one-dimensional array, or 0 if all entries are zero."""
     x = jnp.sort(x)
     max_x = jnp.max(x)
     cond = max_x == 0.0
@@ -159,58 +83,22 @@ def max_zero_avoiding(x: Array) -> Array:
 
 
 def mean_zero_avoiding(x: Array) -> Array:
-    """Mean of non-zero entries in ``x``.
-
-    Parameters
-    ----------
-    x : Array
-        Input array.
-
-    Returns
-    -------
-    Array
-        Mean over the non-zero entries or ``0`` if all entries are zero.
-    """
+    """Average the nonzero entries, ignoring NaNs. An all-zero array gives 0."""
     mask = x == 0.0
     return jnp.where(jnp.all(mask), 0.0, jnp.nanmean(jnp.where(mask, jnp.nan, x)))
 
 
 def sparse_argsort(a: Array) -> Array:
-    """Argsort that treats zeros as missing values.
-
-    Parameters
-    ----------
-    a : Array
-        Input array.
-
-    Returns
-    -------
-    Array
-        Indices that sort ``a`` after replacing zeros with ``NaN``.
-    """
+    """Return the indices that sort ``a`` with zeros treated as NaNs."""
     return jnp.where(a != 0, a, jnp.nan).argsort()
 
 
 def trapz_zero_avoiding(y: Array, x: Array, tail_idx: int) -> Array:
-    """Trapezoidal integration omitting the final segment beyond ``tail_idx``.
+    """Integrate ``y`` over ``x`` by the trapezoidal rule for zero-padded data.
 
-    Equivalent to ``jax.scipy.integrate.trapezoid(y[:tail_idx+1], x[:tail_idx+1])``
-    but avoids the last segment if ``tail_idx`` does not point to the final
-    sample.
-
-    Parameters
-    ----------
-    y : Array
-        Function samples.
-    x : Array
-        Sample positions.
-    tail_idx : int
-        Index of the last reliable sample to include in the integral.
-
-    Returns
-    -------
-    Array
-        Trapezoidal integral up to ``tail_idx``.
+    The calculation omits the segment from the last valid sample at
+    ``tail_idx`` to the first padding entry. Later segments must have zero
+    area.
     """
     I = jax.scipy.integrate.trapezoid(y, x=x)
     #I = jnp.trapz(y, x=x)

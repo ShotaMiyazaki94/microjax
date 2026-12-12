@@ -8,44 +8,14 @@
 # SPDX-FileCopyrightText: 2025 Shota Miyazaki
 # SPDX-License-Identifier: MIT
 
-"""Point-source microlensing utilities (JAX).
+"""Point-source magnification, critical curves and caustics.
 
-This module provides JAX-friendly implementations of core operations for
-point-source gravitational microlensing by binary and triple point-mass lenses.
+``mag_point_source`` and ``critical_and_caustic_curves`` use the centre
+of mass of lenses 1 and 2 as the origin. The lower-level mappings
+``lens_eq`` and ``lens_eq_det_jac`` use their midpoint. Coordinates are
+complex numbers in units of the total angular Einstein radius.
 
-Functions
----------
-
-- ``lens_eq``: complex lens equation mapping image-plane coordinates ``z`` to
-  source-plane coordinates ``w``.
-- ``lens_eq_det_jac``: determinant of the Jacobian of the lens mapping, used to
-  compute magnification through ``|det J|^{-1}``.
-- ``critical_and_caustic_curves``: critical curves in the image plane and their
-  mapped caustics in the source plane.
-- ``_images_point_source``: image positions for given source position(s) by
-  solving the corresponding complex polynomial.
-- ``_images_point_source_sequential``: helper that tracks images across a
-  sequence of sources by reusing previous roots as initialization.
-- ``mag_point_source``: total point-source magnification (sum over images).
-
-All functions are compatible with ``jax.jit`` and support batched evaluation
-where appropriate. Complex numbers encode 2D coordinates using the ``x + i y``
-convention.
-
-Coordinate conventions
-----------------------
-
-- Binary/triple lens configurations use the mid-point coordinate system for
-  coefficient construction. ``mag_point_source`` shifts input source-plane
-  coordinates to the center of mass when required and handles the inverse shift
-  internally.
-
-References
-----------
-
-- Bartolic, F. ``caustics`` (MIT License) — original inspiration and some
-  coefficient-generation routines, modified here for JAX and extended triple
-  lens support.
+Adapted from Fran Bartolic's ``caustics`` under the MIT License.
 """
 
 __all__ = [
@@ -77,28 +47,12 @@ def _validate_nlenses(nlenses: int) -> None:
 
 @partial(jit, static_argnames=("nlenses",))
 def lens_eq(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
-    """Lens equation mapping image-plane ``z`` to source-plane ``w``.
+    """Map image positions ``z`` to the source plane in the midpoint frame.
 
-    Parameters
-    ----------
-    z : jax.Array
-        Complex scalar or array of image-plane coordinates.
-    nlenses : int, optional
-        Number of point-mass lenses (2 or 3). Defaults to 2.
-    params : dict
-        Lens configuration parameters. For ``nlenses = 2`` expect ``a`` (half
-        separation) and ``e1`` (mass fraction at ``+a``). For ``nlenses = 3``
-        expect ``a``, ``r3``, ``psi``, ``e1`` and ``e2``.
-
-    Returns
-    -------
-    jax.Array
-        Source-plane coordinates with the same shape as ``z``.
-
-    Notes
-    -----
-    All arithmetic is performed in complex form; gradients propagate through
-    JAX as expected.
+    For a binary, pass half the separation ``a`` and the mass fraction
+    ``e1`` at ``+a``. For ``nlenses=3`` add the mass fraction ``e2`` at ``-a``
+    and the third lens's polar coordinates ``r3`` and ``psi`` (radians).
+    The result has the same shape as ``z``.
     """
     _validate_nlenses(nlenses)
     zbar = jnp.conjugate(z)
@@ -127,26 +81,11 @@ def lens_eq(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
     
 @partial(jit, static_argnames=("nlenses",))
 def lens_eq_det_jac(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
-    """Determinant of the Jacobian of the lens mapping at ``z``.
+    """Return the signed Jacobian determinant of :func:`lens_eq` at ``z``.
 
-    Parameters
-    ----------
-    z : jax.Array
-        Complex scalar or array of image-plane coordinates.
-    nlenses : int, optional
-        Number of point-mass lenses (2 or 3). Defaults to 2.
-    params : dict
-        Lens configuration parameters matching those accepted by
-        :func:`lens_eq`.
-
-    Returns
-    -------
-    jax.Array
-        Real array with the same shape as ``z`` storing ``det J(z)``.
-
-    Notes
-    -----
-    Point-source magnification is ``|det J|^{-1}`` for each image.
+    The arguments and output shape match the lens mapping. An image
+    with determinant ``detJ`` contributes ``1 / abs(detJ)`` to the
+    point-source magnification.
     """
     _validate_nlenses(nlenses)
     zbar = jnp.conjugate(z)
@@ -184,35 +123,12 @@ def critical_and_caustic_curves(
     nlenses: int = 2,
     **params,
 ):
-    """Compute critical curves and mapped caustics.
+    """Return critical curves and their caustics as two complex arrays.
 
-    Parameters
-    ----------
-    npts : int, optional
-        Number of sampling points on the unit circle used to construct the
-        critical-curve polynomial. Defaults to 200.
-    nlenses : int, optional
-        Number of point-mass lenses (2 or 3). Defaults to 2.
-    params : dict
-        Lens configuration parameters:
-
-        - ``nlenses = 2``: ``s`` (separation) and ``q`` (mass ratio ``m2/m1``).
-          Internally we set ``a = s / 2`` and ``e1 = q / (1 + q)``.
-        - ``nlenses = 3``: ``s``, ``q``, ``q3`` (third mass ratio), ``r3``
-          (radius), ``psi`` (angle). Internally ``a = s / 2``, ``e1 = q / (1 +
-          q + q3)``, ``e2 = 1 / (1 + q + q3)``.
-
-    Returns
-    -------
-    tuple[jax.Array, jax.Array]
-        ``(z_cr, z_ca)`` where ``z_cr`` contains critical curves and ``z_ca``
-        the mapped caustics. Both arrays have shape ``(N_branches, npts)``.
-
-    Notes
-    -----
-    - Output is shifted from the first-two-lens midpoint to their centre of
-      mass. For a triple lens this public frame remains independent of the
-      third body.
+    Lens parameters follow :func:`mag_point_source`. Both arrays have
+    shape ``(n_branches, npts)`` and use the centre of mass of lenses 1
+    and 2 as the origin. Each point on an image-plane critical curve maps
+    to the corresponding point on its source-plane caustic.
     """
     _validate_nlenses(nlenses)
     phi = jnp.linspace(-np.pi, np.pi, npts)
@@ -410,34 +326,16 @@ def _images_point_source_sequential(w, nlenses=2, **params):
 
 @partial(jit, static_argnames=("nlenses"))
 def mag_point_source(w, nlenses=2, **params):
-    """Total point-source magnification for binary and triple lens configurations.
+    """Sum the absolute magnifications of all point-source images.
 
-    Parameters
-    ----------
-    w : jax.Array
-        Complex scalar or array of source-plane coordinates.
-    nlenses : int, optional
-        Number of point-mass lenses (2 or 3). Defaults to 2.
-    params : dict
-        Lens parameters depend on ``nlenses``:
+    Pass a complex source position ``w`` or an array of positions relative
+    to the centre of mass of lenses 1 and 2. The result has the same
+    shape as ``w``.
 
-        - ``nlenses = 2``: ``s`` (separation) and ``q`` (mass ratio ``m2/m1``).
-          Internally ``a = s / 2`` and ``e1 = q / (1 + q)``; the source is
-          shifted to the center of mass for the polynomial construction.
-        - ``nlenses = 3``: ``s``, ``q``, ``q3``, ``r3`` and ``psi``. Internally
-          ``a = s / 2``, ``e1 = q / (1 + q + q3)``, ``e2 = 1 / (1 + q + q3)``,
-          while the public source origin remains the centre of mass of the
-          first two lenses.
-
-    Returns
-    -------
-    jax.Array
-        Real-valued magnification with the same shape as ``w``.
-
-    Notes
-    -----
-    Magnification is computed as the sum of ``|det J|^{-1}`` over valid image
-    branches returned by ``_images_point_source``.
+    For a binary, pass the separation ``s`` and mass ratio ``q = m2/m1``.
+    For a triple, set ``nlenses=3`` and add ``q3 = m3/m1``, ``r3`` and ``psi``.
+    The third lens lies at distance ``r3`` and angle ``psi`` (radians) from
+    the binary midpoint.
     """
     _validate_nlenses(nlenses)
     if nlenses == 2:

@@ -1,13 +1,17 @@
 Flux fitting and likelihoods
 ============================
 
-Once you have a magnification curve ``A``, ``linear_chi2(A, flux, sigma)``
-fits the source and blend fluxes for independent observational errors.
-The likelihood functions analytically marginalize over those fluxes with
-Gaussian priors. They accept a design matrix with columns ``[A, 1]``;
-see :doc:`../inference` for a worked example.
+For :math:`F = F_s A + F_b`, ``linear_chi2(A, flux, sigma)`` returns
+``(Fs, Fs_err, Fb, Fb_err, chi2)``. Pass **standard deviations** to this fit.
 
 .. autofunction:: microjax.likelihood.linear_chi2
+
+Marginal likelihoods
+--------------------
+
+Both functions integrate over :math:`F_s` and :math:`F_b` under Gaussian
+priors. Use ``M = jnp.column_stack((A, jnp.ones_like(A)))`` and pass
+**variances** or a covariance matrix. See :doc:`../inference` for an example.
 
 .. autofunction:: microjax.likelihood.nll_ulens
 

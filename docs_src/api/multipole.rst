@@ -1,9 +1,9 @@
 Multipole approximation
 =======================
 
-Away from caustics, a multipole expansion can approximate finite-source
-magnification without integrating the full images. The light-curve
-functions apply this automatically; use this function directly when you
-need the approximation itself.
+The :doc:`finite-source functions <magnification>` test this approximation
+automatically. For direct use, supply the point-source images of the
+source centre in the :ref:`midpoint frame <midpoint-frame>`. The size of the corrections
+does not bound the error near a caustic.
 
 .. autofunction:: microjax.multipole.mag_hexadecapole

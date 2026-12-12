@@ -1,11 +1,10 @@
 API reference
 =============
 
-For event light curves, start with ``make_binary_lightcurve`` or
-``make_triple_lightcurve`` in the finite-source API. The same page covers
-source-position functions, lens coordinates, and CPU/GPU settings.
-The point-source API includes magnifications, lens mappings, and critical
-and caustic curves.
+For event parameters and observation times, use
+:func:`~microjax.make_binary_lightcurve` or :func:`~microjax.make_triple_lightcurve`.
+For a custom trajectory, pass complex source positions to the
+:ref:`source-position functions <source-position-api>`.
 
 .. toctree::
    :maxdepth: 1
@@ -17,9 +16,6 @@ and caustic curves.
 
 Lower-level routines
 --------------------
-
-These modules provide the finite-source approximations and numerical tools
-used by the light-curve functions.
 
 .. toctree::
    :maxdepth: 1
