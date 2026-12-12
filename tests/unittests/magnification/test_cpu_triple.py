@@ -34,6 +34,15 @@ def test_triple_values_and_shared_brightness_geometry():
         assert result._fields == ("magnification", "status")
         np.testing.assert_allclose(result.magnification, [case["magnification"]], rtol=1e-3, atol=0)
 
+    # A tiny third image changes root slots so often that its apparent branch
+    # ends crowd the bright images out of the angular list. Uniform VBM reference.
+    result = evaluate(
+        jnp.asarray([0.0046 - 0.0015j]),
+        jnp.asarray([1e-4, 1.0, 1e-5, 1e-7, 3.0, 0.0]),
+        jnp.asarray(0.0, dtype=jnp.float64),
+    )
+    np.testing.assert_allclose(result.magnification, [210.468619455], rtol=1e-3, atol=0)
+
     # Uniform is the zero coefficient of the same compiled model. Check the
     # affine normalized flux at one full-solve point and one distant source.
     case = REFERENCES["cases"][0]

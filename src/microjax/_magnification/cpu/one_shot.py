@@ -9,6 +9,7 @@ import jax.numpy as jnp
 
 from .cartesian import integrate_cartesian_images
 from .polar import integrate_polar_images
+from .polar_tangency import angular_candidates
 from .projection_moments import magnification_from_moments
 from .result import CpuMagnificationResult, NONFINITE, ONE_SHOT_UNRESOLVED_GEOMETRY
 from .support import trace_source_limb
@@ -175,4 +176,9 @@ def _select_chart(trace, state, w_center):
     polar_for_fold = state.spans_one_extra_pair & (state.tangential_to_radial_motion > 1.0) & (polar_score > x_gap)
     appreciable_angular_step = angular_step > 0.004 * source_phase_step
     use_polar = appreciable_angular_step & jnp.where(state.image_count_changes, polar_for_fold, polar_for_loops)
+    # A tiny third-lens image can switch root slots repeatedly. Its apparent
+    # branch ends can crowd out every turn of a bright image in the polar list.
+    if trace.image_limb.shape[0] == 10:
+        candidates, capacity, _, _ = angular_candidates(trace)
+        use_polar &= jnp.sum(candidates) <= capacity
     return axis, jax.lax.stop_gradient(use_polar)

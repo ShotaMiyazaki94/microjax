@@ -4,7 +4,12 @@ import jax
 import jax.numpy as jnp
 
 from .lens import lens_map
-from .line_roots import line_level_set_coefficients, line_level_set_roots, physical_line_level_set_roots
+from .line_roots import (
+    line_level_set_coefficients,
+    line_level_set_roots,
+    paired_intervals,
+    physical_line_level_set_roots,
+)
 from .projection_moments import integrate_adaptive_moments, limb_darkening_mu, profile_quadrature
 from .result import ANGULAR_MOMENT_TOPOLOGY, INVALID_ROOTS
 from .support_events import _critical_event_image_seeds, _observed_critical_events, _refine_support_events
@@ -31,12 +36,9 @@ def _strip_profile_moments(abscissa, w_center, rho, *, lens, axis):
     real = roots.imag == 0
     residual = jnp.abs(jax.vmap(jnp.polyval)(coefficients, roots))
     valid = real & (residual <= 2.0e-7)
-    ordered = jnp.sort(jnp.where(valid, roots.real, jnp.inf), axis=-1)
+    lower, upper = paired_intervals(roots, valid)
+    active = upper > lower
     root_count = jnp.sum(valid, axis=-1, dtype=jnp.int32)
-    pair = jnp.arange(0, roots.shape[-1], 2)
-    active = pair[None, :] + 1 < root_count[:, None]
-    lower = jnp.where(active, ordered[:, pair], 0.0)
-    upper = jnp.where(active, ordered[:, pair + 1], 0.0)
     invalid = jnp.sum((~valid) & real, axis=-1, dtype=jnp.int32) + jnp.mod(root_count, 2)
     nodes, weights, jacobi_weight = profile_quadrature(w_center.real.dtype)
 

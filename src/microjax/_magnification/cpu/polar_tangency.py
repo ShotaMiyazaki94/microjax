@@ -11,6 +11,17 @@ from .support import LimbTrace
 Array = jnp.ndarray
 
 
+def angular_candidates(trace: LimbTrace):
+    """Find turns and branch ends before selecting a fixed-size list for refinement."""
+    previous_step = jnp.angle(trace.image_limb * jnp.conj(trace.previous_limb))
+    following_step = jnp.angle(trace.following_limb * jnp.conj(trace.image_limb))
+    turn = previous_step * following_step <= 0.0
+    endpoint = ~trace.previous_mask | ~trace.following_mask
+    candidates = trace.physical_mask & (turn | endpoint)
+    capacity = 4 * trace.image_limb.shape[0] + 4
+    return candidates, capacity, previous_step, following_step
+
+
 def _angular_trace_endpoints(
     w_center: Array,
     rho: Array,
@@ -21,17 +32,9 @@ def _angular_trace_endpoints(
     """Partition the polar angle at traced image extrema and branch endpoints."""
 
     physical_limb = trace.image_limb
-    physical_mask = trace.physical_mask
     previous_limb, following_limb = trace.previous_limb, trace.following_limb
-    previous_mask, following_mask = trace.previous_mask, trace.following_mask
     incoming_edge_active, outgoing_edge_active = trace.incoming_edge_active, trace.outgoing_edge_active
-    previous_step = jnp.angle(physical_limb * jnp.conjugate(previous_limb))
-    following_step = jnp.angle(following_limb * jnp.conjugate(physical_limb))
-    sampled_sign_change = previous_mask & following_mask & (previous_step * following_step <= 0.0)
-    previous_endpoint = physical_mask & ~previous_mask
-    following_endpoint = physical_mask & ~following_mask
-    physical_endpoint = previous_endpoint | following_endpoint
-    candidate_mask = physical_mask & (sampled_sign_change | physical_endpoint)
+    candidate_mask, maximum_extrema, previous_step, following_step = angular_candidates(trace)
 
     center = jnp.angle(physical_limb)
     minus = center - previous_step
@@ -52,10 +55,7 @@ def _angular_trace_endpoints(
     )
     fitted = jnp.mod(fitted, 2.0 * jnp.pi)
 
-    maximum_extrema = 4 * physical_limb.shape[0] + 4
     flat_mask = candidate_mask.reshape(-1)
-    # Every sampled turn and physical branch endpoint is refined. Selected
-    # indices come from this mask; there is no separate brightness policy.
     # ``trace_source_limb`` carries every polynomial root forward as the
     # next solve's initial value. Opposite signed angular increments on one
     # continuously tracked branch therefore bracket a real support extremum,
@@ -66,7 +66,6 @@ def _angular_trace_endpoints(
     image_scale = 1.0 + jnp.abs(physical_limb)
     branch_bracketed = (
         candidate_mask
-        & ~physical_endpoint
         & incoming_edge_active
         & outgoing_edge_active
         & jnp.isfinite(previous_limb)

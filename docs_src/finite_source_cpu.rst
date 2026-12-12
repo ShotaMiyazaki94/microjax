@@ -187,10 +187,15 @@ modulus of :math:`w_\theta(r)-w_c=\rho e^{i\phi}` eliminates
    H_\theta(r)=|w_\theta(r)-w_c|^2-\rho^2=0.
 
 The entry and exit radii generally map to different points on the
-stellar limb. The CPU sorts the physical roots and tests each interval
-at its midpoint. Where :math:`H_\theta<0`,
-the ray maps inside the star and the interval contributes light.
-A ray crossing several images can contribute several such intervals.
+stellar limb. To pair them, the CPU first extends the ray to a full
+line. Both ends lie outside the images, so successive crossings alternate
+between entry and exit. The CPU pairs the sorted real roots, then keeps
+the part of each segment with :math:`r\geq 0`. An image that straddles the
+origin therefore contributes from zero to its exit radius.
+
+For each segment the CPU checks that its midpoint maps inside the
+star (:math:`H_\theta\leq 0`). This rejects spurious segments that
+can arise when two roots nearly coincide.
 
 5. Integrate area and brightness
 --------------------------------
@@ -305,6 +310,9 @@ minimum number of images is present, it can swap the Cartesian axes
 to use the better-resolved projection. When one extra pair appears
 at a fold, polar cuts require predominantly tangential motion and an
 appreciable angular step relative to the gaps in the Cartesian trace.
+In a triple lens, a faint image can switch between polynomial roots
+and produce many apparent branch ends. If the list of angular turns
+and ends would overflow, the CPU uses Cartesian cuts from the outset.
 
 **Quadrature.** The radial brightness integral uses 12 interior
 Gauss–Jacobi nodes to account for the square-root behaviour of

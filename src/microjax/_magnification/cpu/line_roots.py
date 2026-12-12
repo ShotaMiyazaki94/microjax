@@ -2,90 +2,31 @@
 
 from __future__ import annotations
 
+from functools import reduce
+
 import jax
 import jax.numpy as jnp
 
-from ..geometry import binary_geometry
-from .lens import lens_map, lens_shear
-from .lens import _polynomial_product_ascending
+from .lens import _polynomial_product_ascending, lens_map, lens_shear
 
 Array = jnp.ndarray
 
 
-def binary_line_level_set_coefficients(
-    offset: complex | Array,
-    direction: complex | Array,
-    w_center: complex | Array,
-    rho: float | Array,
-    *,
-    s: float | Array,
-    q: float | Array,
-) -> Array:
-    """Return coefficients of ``H(offset + t * direction)`` for real ``t``."""
-
-    w_center = jnp.asarray(w_center)
-    real_dtype = w_center.real.dtype
-    offset = jnp.asarray(offset, dtype=w_center.dtype)
-    direction = jnp.asarray(direction, dtype=w_center.dtype)
-    rho = jnp.asarray(rho, dtype=real_dtype)
-    lens = binary_geometry(s, q)
-
-    base_bar = jnp.conjugate(offset) - lens.shifted
-    direction_bar = jnp.conjugate(direction)
-    denominator = jnp.asarray(
-        [
-            base_bar**2 - lens.a**2,
-            2.0 * base_bar * direction_bar,
-            direction_bar**2,
-        ],
-        dtype=w_center.dtype,
-    )
-    deflection_constant = -lens.shifted + lens.a * (2.0 * lens.e1 - 1.0)
-    numerator = _polynomial_product_ascending(
-        jnp.asarray([offset - w_center, direction], dtype=w_center.dtype),
-        denominator,
-    ) - jnp.asarray(
-        [
-            jnp.conjugate(offset) + deflection_constant,
-            direction_bar,
-            0.0 + 0.0j,
-            0.0 + 0.0j,
-        ],
-        dtype=w_center.dtype,
-    )
-    numerator_square = _polynomial_product_ascending(numerator, jnp.conjugate(numerator))
-    denominator_square = _polynomial_product_ascending(denominator, jnp.conjugate(denominator))
-    ascending = jnp.real(numerator_square - rho**2 * jnp.pad(denominator_square, (0, 2)))
-    descending = ascending[::-1]
-    scale = jnp.max(jnp.abs(descending))
-    return descending / jnp.maximum(scale, jnp.finfo(real_dtype).tiny)
-
-
 def line_level_set_coefficients(offset, direction, w_center, rho, *, lens):
     """Return the real degree ``2*N+2`` source-disc polynomial on one line."""
-    if lens.positions.shape[0] == 2:
-        return binary_line_level_set_coefficients(offset, direction, w_center, rho, s=lens.s, q=lens.q)
 
     w_center = jnp.asarray(w_center)
     offset = jnp.asarray(offset, dtype=w_center.dtype)
     direction = jnp.asarray(direction, dtype=w_center.dtype)
-    count = lens.positions.shape[0]
+    # For z = offset + t * direction, each factor is conj(z - z_j).
+    # Clearing the lens denominators cancels factor j in deflection term j.
+    multiply = _polynomial_product_ascending
     factors = [jnp.asarray([jnp.conj(offset - position), jnp.conj(direction)]) for position in lens.positions]
-    denominator = jnp.ones((1,), dtype=w_center.dtype)
-    for factor in factors:
-        denominator = _polynomial_product_ascending(denominator, factor)
-    deflection = jnp.zeros((count,), dtype=w_center.dtype)
-    for index in range(count):
-        term = jnp.ones((1,), dtype=w_center.dtype)
-        for other in range(count):
-            if other != index:
-                term = _polynomial_product_ascending(term, factors[other])
-        deflection = deflection + lens.masses[index] * term
-    numerator = _polynomial_product_ascending(jnp.asarray([offset - w_center, direction]), denominator) - jnp.pad(
-        deflection, (0, 2)
-    )
-    square = _polynomial_product_ascending(numerator, jnp.conj(numerator))
-    denominator_square = _polynomial_product_ascending(denominator, jnp.conj(denominator))
+    denominator = reduce(multiply, factors)
+    deflection = sum(mass * reduce(multiply, factors[:j] + factors[j + 1 :]) for j, mass in enumerate(lens.masses))
+    numerator = multiply(jnp.asarray([offset - w_center, direction]), denominator) - jnp.pad(deflection, (0, 2))
+    square = multiply(numerator, jnp.conj(numerator))
+    denominator_square = multiply(denominator, jnp.conj(denominator))
     coefficients = jnp.real(square - rho**2 * jnp.pad(denominator_square, (0, 2)))[::-1]
     return coefficients / jnp.maximum(jnp.max(jnp.abs(coefficients)), jnp.finfo(w_center.real.dtype).tiny)
 
@@ -95,7 +36,7 @@ def _local_line_polynomial(offset, direction, w_center, rho, lens):
     offset, direction = jnp.broadcast_arrays(offset, direction)
     direction_norm = jnp.real(direction * jnp.conj(direction))
     if lens.positions.shape[0] == 2:
-        # Retain the validated binary origin and its operation ordering.
+        # Project the zero of the binary deflection onto the line.
         origin = lens.s * (1 - lens.q) / (1 + lens.q)
     else:
         # Include each lens's Einstein-radius scale: a near-origin primary
@@ -156,6 +97,14 @@ def line_level_set_roots(offset, direction, w_center, rho, *, lens):
     coefficients, center = _local_line_polynomial(offset, direction, w_center, rho, lens)
     roots = jax.vmap(_companion_roots)(coefficients)
     return roots.reshape(center.shape + (coefficients.shape[-1] - 1,)) + center[..., None]
+
+
+def paired_intervals(roots, valid):
+    """Pair consecutive crossings on the full line, which starts and ends outside the images."""
+    ordered = jnp.sort(jnp.where(valid, roots.real, jnp.inf), axis=-1)
+    lower, upper = ordered[..., ::2], ordered[..., 1::2]
+    complete = jnp.isfinite(upper)
+    return jnp.where(complete, lower, 0.0), jnp.where(complete, upper, 0.0)
 
 
 def _safe_physical_line_radii(radius, real, offset, direction, w_center, rho, lens):

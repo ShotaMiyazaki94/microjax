@@ -181,6 +181,24 @@ def test_public_forward_jacobian_matches_independent_reference():
     np.testing.assert_allclose(derivative, finite_difference, rtol=2e-3, atol=1e-6)
 
 
+def test_ray_through_central_image_keeps_both_illuminated_segments():
+    from microjax._magnification.cpu.lens import binary_lens, lens_map
+    from microjax._magnification.cpu.polar import _physical_ray_intervals
+
+    # On the real axis the equal-mass lens maps the origin and ±sqrt(1.25)
+    # to the source centre. The positive ray sees half the central image.
+    lens = binary_lens(1.0, 1.0)
+    rho = 0.01
+    lo, hi, inside, invalid = _physical_ray_intervals(
+        jnp.array([0.0]), jnp.asarray(0j), rho, lens=lens, refine_roots=True
+    )
+    assert invalid[0] == 0
+    left, right = lo[inside], hi[inside]
+    assert left.size == 2
+    assert left[0] == 0.0 < right[0] < left[1] < np.sqrt(1.25) < right[1]
+    np.testing.assert_allclose(jnp.abs(lens_map(jnp.array([right[0], left[1], right[1]]), lens)), rho, rtol=1e-10)
+
+
 def test_root_correction_and_moving_support_keep_their_derivatives():
     from microjax._magnification.cpu.lens import binary_lens
     from microjax._magnification.cpu.line_roots import line_level_set_roots, physical_line_level_set_roots
