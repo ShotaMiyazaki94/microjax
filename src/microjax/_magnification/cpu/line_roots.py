@@ -7,6 +7,8 @@ from functools import reduce
 import jax
 import jax.numpy as jnp
 
+from microjax.poly_solver import _root_jvp
+
 from .lens import _polynomial_product_ascending, lens_map, lens_shear
 
 Array = jnp.ndarray
@@ -65,8 +67,7 @@ def _companion_roots(coefficients: Array) -> Array:
     matrix = matrix.at[1:, :-1].set(jnp.eye(degree - 1, dtype=coefficients.dtype))
     roots = jnp.linalg.eigvals(matrix)
     complex_coefficients = coefficients.astype(roots.dtype)
-    powers = jnp.arange(degree, 0, -1, dtype=coefficients.dtype)
-    derivative_coefficients = complex_coefficients[:-1] * powers
+    derivative_coefficients = jnp.polyder(complex_coefficients)
     for _ in range(4):
         residual = jnp.polyval(complex_coefficients, roots)
         derivative = jnp.polyval(derivative_coefficients, roots)
@@ -76,20 +77,7 @@ def _companion_roots(coefficients: Array) -> Array:
 
 @_companion_roots.defjvp
 def _companion_roots_jvp(primals, tangents):
-    # For a simple root of P(z) = 0, dz = -dP(z) / P'(z).
-    (coefficients,) = primals
-    (coefficient_tangent,) = tangents
-    roots = _companion_roots(coefficients)
-    complex_coefficients = coefficients.astype(roots.dtype)
-    complex_tangent = coefficient_tangent.astype(roots.dtype)
-    degree = coefficients.shape[0] - 1
-    powers = jnp.arange(degree, 0, -1, dtype=coefficients.dtype)
-    derivative_coefficients = complex_coefficients[:-1] * powers
-    derivative_at_roots = jnp.polyval(derivative_coefficients, roots)
-    exponents = jnp.arange(degree, -1, -1)
-    vandermonde = roots[:, None] ** exponents[None, :]
-    root_tangent = -(vandermonde @ complex_tangent) / derivative_at_roots
-    return roots, root_tangent
+    return _root_jvp(_companion_roots, primals, tangents)
 
 
 def line_level_set_roots(offset, direction, w_center, rho, *, lens):

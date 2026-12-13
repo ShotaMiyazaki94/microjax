@@ -1,37 +1,16 @@
-"""Root finder utilities based on the Ehrlich–Aberth method.
+"""Ehrlich–Aberth solvers for polynomials in descending coefficient order.
 
-This module implements a JAX-friendly version of the Ehrlich–Aberth (EA)
-iteration to find all complex roots of a polynomial given in ``polyval`` order.
-
-Design highlights
------------------
-
-- Iteration uses :func:`jax.lax.while_loop` for early stopping by tolerance.
-- Gradients are provided via implicit differentiation using ``custom_jvp``,
-  making reverse/forward AD robust regardless of the number of iterations.
-- The derivative polynomial is precomputed from coefficients to avoid
-  constructing it at every step; no reliance on ``jnp.polyder``.
-
-Notes on numerical behavior
----------------------------
-
-- For nearly real coefficients, tiny imaginary parts in the output roots are
-  zeroed (threshold ~ ``10 * tol``) purely for presentation; the solver remains
-  fully complex and differentiable.
-- For ill-conditioned cases (e.g., near-multiple roots), the method can slow
-  down; the implementation falls back to a Newton step when the EA denominator
-  gets too small to improve stability.
+The general solver stops at a tolerance. Self-inversive boundary polynomials
+use fixed iteration counts. Both differentiate simple roots implicitly.
 """
 
+from functools import partial
 from typing import Optional, Tuple
 
 import jax
 import jax.numpy as jnp
-from jax import lax, jit
-from functools import partial
-from jax import custom_jvp
+from jax import custom_jvp, jit, lax
 
-# Default iteration cap for EA method; used if not specified.
 _DEFAULT_MAX_ITER = 100
 
 __all__ = [
@@ -49,72 +28,17 @@ _ROBUST_EA_ITERATIONS = 40
 
 
 def _as_complex(x: jax.Array) -> jax.Array:
-    """Promote real inputs to a complex dtype compatible with root finding.
-
-    Parameters
-    ----------
-    x : jax.Array
-        Input array with real or complex dtype.
-
-    Returns
-    -------
-    jax.Array
-        Array with complex dtype matching the precision of ``x``.
-    """
+    """Match complex precision to the input coefficients."""
     if jnp.iscomplexobj(x):
         return x
-    # Promote to complex matching float precision
-    dtype = jnp.result_type(x, jnp.complex64)
-    return x.astype(dtype)
-
-
-def _polyder_coeffs(coeffs: jax.Array) -> jax.Array:
-    """Return derivative coefficients in ``jnp.polyval`` convention.
-
-    Parameters
-    ----------
-    coeffs : jax.Array
-        Coefficient array ``[c0, c1, ..., cn]`` representing
-        ``c0 * x**n + ... + cn``.
-
-    Returns
-    -------
-    jax.Array
-        Derivative coefficients ``[c0 * n, c1 * (n-1), ..., c_{n-1}]`` with the
-        same broadcasted shape as ``coeffs``.
-
-    Notes
-    -----
-    Constant polynomials (degree 0) yield a zero array broadcast to the input
-    shape.
-    """
-    n = coeffs.shape[-1] - 1
-    if n <= 0:
-        return jnp.zeros_like(coeffs)
-    powers = jnp.arange(n, 0, -1, dtype=coeffs.real.dtype)
-    return coeffs[..., :-1] * powers
+    return x.astype(jnp.result_type(x, jnp.complex64))
 
 
 def _cauchy_radius(coeffs: jax.Array) -> jax.Array:
-    """Compute a Cauchy bound for the polynomial roots.
-
-    Parameters
-    ----------
-    coeffs : jax.Array
-        Coefficient array ``[c0, c1, ..., cn]`` in ``polyval`` order.
-
-    Returns
-    -------
-    jax.Array
-        Non-negative scalar giving the radius ``R`` such that all roots lie
-        within ``|z| <= R`` using the bound ``1 + max |c_i / c0|``.
-    """
-    c0 = coeffs[..., 0]
+    """Initial radius 1 + max |c_i / c_0|, guarded for small leading coefficients."""
     eps = jnp.finfo(coeffs.real.dtype).eps
-    denom = jnp.maximum(jnp.abs(c0), eps)
-    # 1 + max |c_i / c0|
-    r = 1.0 + jnp.max(jnp.abs(coeffs[..., 1:]) / denom[..., None], axis=-1)
-    return r
+    denom = jnp.maximum(jnp.abs(coeffs[..., 0]), eps)
+    return 1.0 + jnp.max(jnp.abs(coeffs[..., 1:]) / denom[..., None], axis=-1)
 
 
 def _ea_step(
@@ -123,27 +47,7 @@ def _ea_step(
     dcoeffs: jax.Array,
     eps: float,
 ) -> Tuple[jax.Array, jax.Array]:
-    """Perform one Ehrlich–Aberth iteration step.
-
-    Parameters
-    ----------
-    roots : jax.Array
-        Current root estimates with shape ``(n,)``.
-    coeffs : jax.Array
-        Polynomial coefficients in ``polyval`` order with shape ``(n+1,)``.
-    dcoeffs : jax.Array
-        Derivative coefficients in ``polyval`` order with shape ``(n,)``.
-    eps : float
-        Small positive threshold used to guard nearly singular denominators.
-
-    Returns
-    -------
-    new_roots : jax.Array
-        Updated root estimates with shape ``(n,)``.
-    update : jax.Array
-        The applied update (``roots - new_roots``) used for convergence tests.
-    """
-    # Evaluate polynomial and derivative at current roots
+    """Return updated roots and the correction used to test convergence."""
     f = jnp.polyval(coeffs, roots)
     fp = jnp.polyval(dcoeffs, roots)
     # Pairwise differences and reciprocal sum
@@ -154,8 +58,7 @@ def _ea_step(
     den = fp - f * s
     den = jnp.where(jnp.abs(den) < eps, fp, den)
     update = f / den
-    new_roots = roots - update
-    return new_roots, update
+    return roots - update, update
 
 
 def _poly_roots_EA_self_inversive_impl(
@@ -170,7 +73,7 @@ def _poly_roots_EA_self_inversive_impl(
     initial_roots = radius * jnp.exp(
         2j * jnp.pi * (jnp.arange(n) + 0.25) / n
     )
-    derivative_coeffs = _polyder_coeffs(coeffs)
+    derivative_coeffs = jnp.polyder(coeffs)
     eps = jnp.finfo(initial_roots.real.dtype).eps * 10.0
 
     def step(_, roots):
@@ -180,39 +83,26 @@ def _poly_roots_EA_self_inversive_impl(
     return lax.fori_loop(0, iterations, step, initial_roots)
 
 
-def _self_inversive_root_jvp(solver, primals, tangents):
-    """Implicit polynomial-root derivative shared by fixed EA schedules."""
-
-    (coeffs,) = primals
-    (coeffs_tangent,) = tangents
-    roots = solver(coeffs)
-    coeffs_complex = _as_complex(coeffs)
-    tangent_complex = _as_complex(coeffs_tangent)
-    derivative_coeffs = _polyder_coeffs(coeffs_complex)
-    derivative_at_roots = jnp.polyval(derivative_coeffs, roots)
-    degree = coeffs.shape[0] - 1
-    exponents = jnp.arange(degree, -1, -1)
-    vandermonde = roots[:, None] ** exponents[None, :]
-    roots_tangent = -(
-        vandermonde @ tangent_complex
-    ) / derivative_at_roots
-    return roots, roots_tangent
+def _root_jvp(solver, primals, tangents):
+    """Differentiate P(z) = 0 at each simple root, giving dz = -dP(z) / P'(z)."""
+    roots = solver(*primals)
+    coeffs, dcoeffs = _as_complex(primals[0]), _as_complex(tangents[0])
+    derivative = jnp.polyval(jnp.polyder(coeffs), roots)
+    powers = jnp.arange(coeffs.shape[0] - 1, -1, -1)
+    vandermonde = roots[:, None] ** powers[None, :]
+    return roots, -(vandermonde @ dcoeffs) / derivative
 
 
 @custom_jvp
 def poly_roots_EA_self_inversive_fixed(coeffs: jax.Array) -> jax.Array:
     """Solve one self-inversive polynomial in 32 fixed Ehrlich–Aberth steps."""
 
-    return _poly_roots_EA_self_inversive_impl(
-        coeffs, _FIXED_EA_ITERATIONS
-    )
+    return _poly_roots_EA_self_inversive_impl(coeffs, _FIXED_EA_ITERATIONS)
 
 
 @poly_roots_EA_self_inversive_fixed.defjvp
 def _poly_roots_EA_self_inversive_fixed_jvp(primals, tangents):
-    return _self_inversive_root_jvp(
-        poly_roots_EA_self_inversive_fixed, primals, tangents
-    )
+    return _root_jvp(poly_roots_EA_self_inversive_fixed, primals, tangents)
 
 
 @custom_jvp
@@ -221,40 +111,30 @@ def poly_roots_EA_self_inversive_robust_fixed(
 ) -> jax.Array:
     """Solve one difficult polynomial with 40 fixed EA steps."""
 
-    return _poly_roots_EA_self_inversive_impl(
-        coeffs, _ROBUST_EA_ITERATIONS
-    )
+    return _poly_roots_EA_self_inversive_impl(coeffs, _ROBUST_EA_ITERATIONS)
 
 
 @poly_roots_EA_self_inversive_robust_fixed.defjvp
 def _poly_roots_EA_self_inversive_robust_fixed_jvp(primals, tangents):
-    return _self_inversive_root_jvp(
-        poly_roots_EA_self_inversive_robust_fixed, primals, tangents
-    )
+    return _root_jvp(poly_roots_EA_self_inversive_robust_fixed, primals, tangents)
+
+
+def _batched_roots(solver, coeffs):
+    ncoeffs = coeffs.shape[-1]
+    roots = jax.vmap(solver)(coeffs.reshape((-1, ncoeffs)))
+    return roots.reshape(coeffs.shape[:-1] + (ncoeffs - 1,))
 
 
 @jit
 def poly_roots_self_inversive_fixed(coeffs: jax.Array) -> jax.Array:
     """Vectorize the fixed self-inversive solver over coefficient batches."""
-
-    ncoeffs = coeffs.shape[-1]
-    output_shape = coeffs.shape[:-1] + (ncoeffs - 1,)
-    coeffs_flat = coeffs.reshape((-1, ncoeffs))
-    roots = jax.vmap(poly_roots_EA_self_inversive_fixed)(coeffs_flat)
-    return roots.reshape(output_shape)
+    return _batched_roots(poly_roots_EA_self_inversive_fixed, coeffs)
 
 
 @jit
-def poly_roots_self_inversive_robust_fixed(
-    coeffs: jax.Array,
-) -> jax.Array:
+def poly_roots_self_inversive_robust_fixed(coeffs: jax.Array) -> jax.Array:
     """Vectorize the robust fixed solver over coefficient batches."""
-
-    ncoeffs = coeffs.shape[-1]
-    output_shape = coeffs.shape[:-1] + (ncoeffs - 1,)
-    coeffs_flat = coeffs.reshape((-1, ncoeffs))
-    roots = jax.vmap(poly_roots_EA_self_inversive_robust_fixed)(coeffs_flat)
-    return roots.reshape(output_shape)
+    return _batched_roots(poly_roots_EA_self_inversive_robust_fixed, coeffs)
 
 
 @custom_jvp
@@ -286,7 +166,7 @@ def poly_roots_EA(
     else:
         initial_roots = _as_complex(initial_roots)
 
-    dcoeffs = _polyder_coeffs(coeffs)
+    dcoeffs = jnp.polyder(coeffs)
     eps = jnp.finfo(initial_roots.real.dtype).eps * 10
 
     def cond_fun(carry):
@@ -296,47 +176,25 @@ def poly_roots_EA(
     def body_fun(carry):
         it, roots, done = carry
         new_roots, update = _ea_step(roots, coeffs, dcoeffs, eps)
-        err = jnp.abs(update)
-        done_now = err <= tol
-        return (it + 1, jnp.where(done[:, None], roots[:, None], new_roots[:, None]).squeeze(-1), done | done_now)
+        done_now = jnp.abs(update) <= tol
+        return it + 1, jnp.where(done, roots, new_roots), done | done_now
 
     init_done = jnp.zeros((n,), dtype=bool)
     init_state = (jnp.array(0, dtype=jnp.int32), initial_roots, init_done)
     _, roots, _ = lax.while_loop(cond_fun, body_fun, init_state)
 
-    # If coefficients are (numerically) real, drop tiny imaginary parts in roots
-    def _clean_real_roots(roots: jax.Array, coeffs: jax.Array) -> jax.Array:
-        """Zero-out tiny imaginary parts for nearly real-coefficient polynomials."""
-        imag = jnp.imag(coeffs)
-        all_real = jnp.all(jnp.abs(imag) < 10 * tol)
-        def clean(r):
-            im = jnp.imag(r)
-            re = jnp.real(r)
-            im_clean = jnp.where(jnp.abs(im) < 10 * tol, 0.0, im)
-            return re + 1j * im_clean
-        return lax.cond(all_real, clean, lambda r: r, roots)
+    # Suppress tiny imaginary parts only for nearly real polynomials.
+    def clean(r):
+        imag = jnp.where(jnp.abs(r.imag) < 10 * tol, 0.0, r.imag)
+        return r.real + 1j * imag
 
-    roots = _clean_real_roots(roots, coeffs)
-    return roots
+    nearly_real = jnp.all(jnp.abs(coeffs.imag) < 10 * tol)
+    return lax.cond(nearly_real, clean, lambda r: r, roots)
 
 
 @poly_roots_EA.defjvp
 def _poly_roots_EA_jvp(primals, tangents):
-    coeffs, initial_roots, tol, max_iter = primals
-    dcoeffs, _, _, _ = tangents
-
-    roots = poly_roots_EA(coeffs, initial_roots, tol, max_iter)
-    # Implicit differentiation: f(roots; a) = 0
-    dcoeffs = _as_complex(dcoeffs)
-    n = coeffs.shape[0] - 1
-    # derivative wrt z
-    dcoeffs_poly = _polyder_coeffs(_as_complex(coeffs))
-    df_dz = jnp.polyval(dcoeffs_poly, roots)
-    # derivative wrt coefficients (Vandermonde order matches coeff order)
-    exps = jnp.arange(n, -1, -1)  # integer exponents
-    V = roots[:, None] ** exps[None, :]
-    dz = - (V @ dcoeffs) / df_dz
-    return roots, dz
+    return _root_jvp(poly_roots_EA, primals, tangents)
 
 
 def poly_roots_EA_multi(

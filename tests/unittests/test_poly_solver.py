@@ -1,72 +1,39 @@
-import numpy as _np
+import jax
+import jax.numpy as jnp
+import numpy as np
 import pytest
-from microjax.poly_solver import poly_roots, poly_roots_self_inversive_fixed
+
+from microjax.poly_solver import (
+    poly_roots,
+    poly_roots_self_inversive_fixed,
+    poly_roots_self_inversive_robust_fixed,
+)
 
 
-def _sort_by_angle(z, jnp):
-    # Stable sort for complex roots: by angle then magnitude
-    ang = jnp.angle(z)
-    mag = jnp.abs(z)
-    order = jnp.lexsort((mag, ang))
-    return z[order]
+@pytest.mark.parametrize(
+    "coeffs, expected",
+    [([1, 1, -2], [-2, 1]), ([1, -6, 11, -6], [1, 2, 3])],
+    ids=["quadratic", "cubic"],
+)
+def test_poly_roots(coeffs, expected):
+    roots = poly_roots(jnp.asarray([coeffs], dtype=jnp.complex128))[0]
+    np.testing.assert_allclose(np.sort_complex(roots), expected, rtol=0, atol=1e-9)
 
 
-def test_poly_roots_quadratic():
-    import os
-    os.environ["JAX_PLATFORMS"] = "cpu"
-    import jax
-    from jax import config
-    import jax.numpy as jnp
-    config.update("jax_enable_x64", True)
-
-    # (z-1)(z+2) = z^2 + z - 2 -> coeffs [1, 1, -2]
-    try:
-        coeffs = jnp.array(_np.array([1.0 + 0j, 1.0 + 0j, -2.0 + 0j]))
-        roots = _sort_by_angle(poly_roots(coeffs[None, :])[0], jnp)
-        expected = _sort_by_angle(jnp.array(_np.array([1.0 + 0j, -2.0 + 0j])), jnp)
-        assert jnp.allclose(roots, expected, atol=1e-9)
-    except RuntimeError as e:
-        if "Unable to initialize backend" in str(e):
-            pytest.skip("Skipping on non-CPU JAX backend environment")
-        raise
-
-
-def test_poly_roots_cubic():
-    import os
-    os.environ["JAX_PLATFORMS"] = "cpu"
-    import jax
-    from jax import config
-    import jax.numpy as jnp
-    config.update("jax_enable_x64", True)
-
-    # (z-1)(z-2)(z-3) = z^3 - 6z^2 + 11z - 6
-    try:
-        coeffs = jnp.array(_np.array([1.0 + 0j, -6.0 + 0j, 11.0 + 0j, -6.0 + 0j]))
-        roots = _sort_by_angle(poly_roots(coeffs[None, :])[0], jnp)
-        expected = _sort_by_angle(jnp.array(_np.array([1.0 + 0j, 2.0 + 0j, 3.0 + 0j])), jnp)
-        assert jnp.allclose(roots, expected, atol=1e-8)
-    except RuntimeError as e:
-        if "Unable to initialize backend" in str(e):
-            pytest.skip("Skipping on non-CPU JAX backend environment")
-        raise
-
-
-def test_fixed_self_inversive_roots_and_implicit_jvp():
-    import jax
-    import jax.numpy as jnp
-
-    expected = _np.asarray(
+@pytest.mark.parametrize("solver", [poly_roots_self_inversive_fixed, poly_roots_self_inversive_robust_fixed])
+def test_fixed_self_inversive_roots_and_implicit_jvp(solver):
+    expected = np.asarray(
         [
-            _np.exp(0.3j),
-            _np.exp(-0.8j),
-            2.0 * _np.exp(0.5j),
-            0.5 * _np.exp(0.5j),
-            3.0 * _np.exp(-1.0j),
-            (1.0 / 3.0) * _np.exp(-1.0j),
+            np.exp(0.3j),
+            np.exp(-0.8j),
+            2.0 * np.exp(0.5j),
+            0.5 * np.exp(0.5j),
+            3.0 * np.exp(-1.0j),
+            (1.0 / 3.0) * np.exp(-1.0j),
         ]
     )
-    coeffs = jnp.asarray(_np.poly(expected), dtype=jnp.complex128)
-    roots = poly_roots_self_inversive_fixed(coeffs[None, :])[0]
+    coeffs = jnp.asarray(np.poly(expected), dtype=jnp.complex128)
+    roots = solver(coeffs[None, :])[0]
     relative_residual = jnp.abs(jnp.polyval(coeffs, roots)) / jnp.maximum(
         jnp.polyval(jnp.abs(coeffs), jnp.abs(roots)),
         jnp.finfo(jnp.float64).tiny,
@@ -79,7 +46,7 @@ def test_fixed_self_inversive_roots_and_implicit_jvp():
     )
 
     def root_sum(values):
-        return jnp.sum(poly_roots_self_inversive_fixed(values[None, :])[0])
+        return jnp.sum(solver(values[None, :])[0])
 
     _, computed = jax.jvp(root_sum, (coeffs,), (tangent,))
     expected_tangent = -(
@@ -89,22 +56,20 @@ def test_fixed_self_inversive_roots_and_implicit_jvp():
 
 
 def test_fixed_self_inversive_solver_supports_degree_eight():
-    import jax.numpy as jnp
-
-    expected = _np.asarray(
+    expected = np.asarray(
         [
-            _np.exp(0.2j),
-            _np.exp(-0.7j),
-            _np.exp(1.4j),
-            _np.exp(-2.2j),
-            2.0 * _np.exp(0.4j),
-            0.5 * _np.exp(0.4j),
-            3.0 * _np.exp(-1.0j),
-            (1.0 / 3.0) * _np.exp(-1.0j),
+            np.exp(0.2j),
+            np.exp(-0.7j),
+            np.exp(1.4j),
+            np.exp(-2.2j),
+            2.0 * np.exp(0.4j),
+            0.5 * np.exp(0.4j),
+            3.0 * np.exp(-1.0j),
+            (1.0 / 3.0) * np.exp(-1.0j),
         ]
     )
     coefficients = jnp.asarray(
-        _np.poly(expected), dtype=jnp.complex128
+        np.poly(expected), dtype=jnp.complex128
     )
     roots = poly_roots_self_inversive_fixed(coefficients[None, :])[0]
     relative_residual = jnp.abs(jnp.polyval(coefficients, roots)) / jnp.maximum(
