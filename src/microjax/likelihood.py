@@ -30,16 +30,16 @@ Array = jnp.ndarray
 def linear_chi2(x: Array, y: Array, err: Union[float, Array] = 0.0) -> Tuple[float, float, float, float, float]:
     """Fit ``y = b*x + a`` by weighted least squares.
 
-    Pass one-dimensional arrays of equal length for ``x``, ``y`` and the
-    standard deviations ``err``. For equal weights use ``jnp.ones_like(y)``.
-    The current implementation requires an explicit array for ``err``
-    even when the uncertainty is constant. Nonpositive entries receive
-    unit weight.
+    Pass one-dimensional arrays of equal length for ``x`` and ``y``.
+    Use one standard deviation ``err`` for all observations or an array
+    of individual uncertainties. Omitted or nonpositive uncertainties
+    give unit weight.
 
     Returns ``(b, be, a, ae, chi2)``, giving the slope and its standard
     error, the intercept and its standard error, and the minimum chi-square.
     """
-    wt = jnp.where(err > 0, 1.0 / (err ** 2), 1.0)
+    err = jnp.broadcast_to(err, x.shape)
+    wt = 1.0 / jnp.where(err > 0, err, 1.0) ** 2
     sumw = jnp.sum(wt)
     sumx = jnp.sum(wt * x)
     sumy = jnp.sum(wt * y)

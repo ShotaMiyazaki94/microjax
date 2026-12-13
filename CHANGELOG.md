@@ -22,6 +22,8 @@ This release introduces a new API for binary- and triple-lens modeling.
 - Added a CPU HMC injection–recovery example with local-fit initialization,
   Gaussian flux marginalization, and joint event/flux posterior plots.
 - Stabilized the Gaussian flux likelihood for nearly constant magnification.
+- Fixed `linear_chi2` for omitted and scalar uncertainties. Omitting `err`
+  gives unit weights, and a single standard deviation applies to every point.
 - `microjax.utils` now exports only `match_points`. Use masked `jax.numpy`
   operations in place of `first_nonzero`, `last_nonzero`, `first_zero`,
   `min_zero_avoiding`, `max_zero_avoiding` and `sparse_argsort`.
