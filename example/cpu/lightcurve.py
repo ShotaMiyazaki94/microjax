@@ -8,34 +8,22 @@ import argparse
 from pathlib import Path
 
 import jax
-
-jax.config.update("jax_enable_x64", True)
-
 import jax.numpy as jnp
-import matplotlib
-
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.collections import PatchCollection
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 import numpy as np
 
-from microjax import make_binary_lightcurve, make_triple_lightcurve
+from microjax import binary_lightcurve, triple_lightcurve
 from microjax.point_source import critical_and_caustic_curves
+from microjax.trajectory import source_trajectory
 
 PARAMETER_LABELS = (r"t_0", r"t_E", r"u_0", "q", "s", r"\alpha", r"\rho", r"q_3", r"s_3", r"\psi")
 
 
-def trajectory(params, times):
-    """Return complex source positions relative to the first two lenses' centre of mass."""
-    t0, t_e, u0, _, _, alpha, _ = params[:7]
-    tau = (times - t0) / t_e
-    return (-u0 * jnp.sin(alpha) + tau * jnp.cos(alpha)) + 1j * (u0 * jnp.cos(alpha) + tau * jnp.sin(alpha))
-
-
 def save_plot(output, times, values, jacobian, params, *, u1=0.5):
     """Match the corresponding GPU example's panels and lens/trajectory inset."""
-    _, _, _, q, s, _, rho = params[:7]
+    t0, tE, u0, q, s, alpha, rho = params[:7]
     triple = params.size == 10
     lens_parameters = dict(q=q, s=s)
     z1 = -s * q / (1 + q)
@@ -44,7 +32,7 @@ def save_plot(output, times, values, jacobian, params, *, u1=0.5):
         q3, s3, psi = params[7:]
         lens_parameters.update(q3=q3, s3=s3, psi=psi)
         lenses.append(z1 + s3 * np.exp(1j * psi))
-    positions = np.asarray(trajectory(params, times))
+    positions = np.asarray(source_trajectory(times, t0, tE, u0, alpha))
     critical, caustic = critical_and_caustic_curves(
         npts=1000 if triple else 500, nlenses=3 if triple else 2, **lens_parameters
     )
@@ -88,6 +76,8 @@ def save_plot(output, times, values, jacobian, params, *, u1=0.5):
 
 def main():
     """Save the magnification, forward Jacobian and figure for the selected lens."""
+    jax.config.update("jax_enable_x64", True)
+    plt.switch_backend("Agg")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lens", choices=("binary", "triple"), default="binary")
     triple = parser.parse_args().lens == "triple"
@@ -102,8 +92,7 @@ def main():
         times = jnp.linspace(-5.0, 10.0, 1000 if triple else 500)
         u1 = 0.5  # Fixed; the example differentiates physical and trajectory parameters.
 
-        make_lightcurve = make_triple_lightcurve if triple else make_binary_lightcurve
-        magnification = make_lightcurve(backend="cpu")
+        magnification = triple_lightcurve if triple else binary_lightcurve
 
         def light_curve(p, times):
             """Return the curve as auxiliary output so the Jacobian evaluation also supplies the flux ratio."""

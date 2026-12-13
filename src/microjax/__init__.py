@@ -1,13 +1,17 @@
 # -*- coding: utf-8 -*-
 """Compute binary- and triple-lens microlensing magnifications with JAX.
 
-Use ``mag_binary`` or ``mag_triple`` for a sequence of source positions.
-The ``make_*_lightcurve`` functions construct a trajectory from event parameters
-and observation times, including optional binary motion. Both interfaces use the
-centre of mass of the first two lenses as the origin.
+Start with ``binary_lightcurve(parameters, times)`` or ``triple_lightcurve``.
+Use ``mag_binary`` or ``mag_triple`` if you already have source positions.
+The ``make_*`` functions configure GPU evaluation or CPU status flags.
 """
 
 from ._magnification.api import (
+    binary_lightcurve,
+    linear_binary_lightcurve,
+    circular_binary_lightcurve,
+    keplerian_binary_lightcurve,
+    triple_lightcurve,
     mag_binary,
     mag_triple,
     make_mag_binary,
@@ -22,6 +26,11 @@ from ._magnification.gpu.config import BinaryMagConfig, TripleMagConfig
 from ._magnification.cpu.result import CpuMagnificationResult
 
 __all__ = [
+    "binary_lightcurve",
+    "linear_binary_lightcurve",
+    "circular_binary_lightcurve",
+    "keplerian_binary_lightcurve",
+    "triple_lightcurve",
     "mag_binary",
     "mag_triple",
     "make_mag_binary",

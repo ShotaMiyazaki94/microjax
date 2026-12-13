@@ -14,5 +14,29 @@ darkening on CPU and GPU.
 [API](https://shotamiyazaki94.github.io/microjax/modules.html) ·
 [Citation](https://shotamiyazaki94.github.io/microjax/citing.html)
 
+## A binary light curve
+
+With the development version, pass a dictionary of physical parameters
+and the observation times. Use radians for `alpha`.
+
+```python
+import jax
+jax.config.update("jax_enable_x64", True)
+
+import jax.numpy as jnp
+import microjax as mj
+
+times = jnp.linspace(-5.0, 10.0, 500)
+params = dict(t0=0.0, tE=10.0, u0=0.1, q=0.001, s=1.0,
+              alpha=jnp.deg2rad(50.0), rho=0.005)
+A = mj.binary_lightcurve(params, times, u1=0.5)
+```
+
+Use `mj.keplerian_binary_lightcurve` for a binary in a Keplerian orbit
+or `mj.triple_lightcurve` for a static triple. If you already know the
+source positions, use `mj.mag_binary` or `mj.mag_triple`.
+
+## License
+
 microJAX is released under the [MIT License](LICENSE).
 Code adapted from `caustics` retains its [MIT notice](LICENSES/caustics-MIT.txt).

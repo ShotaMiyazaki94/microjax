@@ -48,6 +48,17 @@ class TripleLensGeometry(NamedTuple):
         return dict(a=self.a, e1=self.e1, e2=self.e2, r3_complex=self.r3_complex)
 
 
+def third_lens_from_midpoint(s, r3, psi_old):
+    """Convert a saved midpoint distance and angle to ``(s3, psi)`` from lens 1.
+
+    Both angles are in radians. The midpoint lies ``s / 2`` along the
+    positive real axis from lens 1. Only the third-lens coordinates change.
+    The inputs may be scalars or arrays of posterior samples.
+    """
+    d13 = 0.5 * s + r3 * jnp.exp(1j * psi_old)
+    return jnp.abs(d13), jnp.angle(d13)
+
+
 def triple_lens_geometry(
     s: float,
     q: float,

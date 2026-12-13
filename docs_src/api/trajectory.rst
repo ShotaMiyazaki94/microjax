@@ -9,10 +9,10 @@ The lens orbit changes the separation and turns the lens axis. See
 :doc:`../coordinates` for the sign of ``u0``, the definition of ``alpha``
 and the :ref:`conversion to VBMicrolensing <vbm-coordinates>`.
 
-A moving binary with parallax and xallarap
-------------------------------------------
+A Keplerian binary
+------------------
 
-For a Keplerian lens, append five orbital parameters to the seven
+For a Keplerian lens, add five orbital parameters to the seven
 :doc:`binary parameters <magnification>`. The separation and lens
 orientation refer to ``tref``. Times are in days relative to JD 2450000.
 
@@ -27,11 +27,22 @@ orientation refer to ``tref``. Times are in days relative to JD 2450000.
 
    tref = 8400.0
    times = tref + jnp.linspace(-45.0, 45.0, 181)
-   parameters = jnp.array([
-       8400.0, 45.0, 0.1, 0.15, 1.15, 0.2, 0.005,  # t0, tE, u0, q, s, alpha, rho
-       0.01, 0.02, 0.01, 0.25, 0.9,                 # w1, w2, w3, szs, ar
-   ])
-   lightcurve = mj.make_keplerian_binary_lightcurve(return_info=True)
+   track = dict(t0=tref, tE=45.0, u0=0.1, alpha=0.2)
+   orbit = dict(w1=0.01, w2=0.02, w3=0.01, szs=0.25, ar=0.9)
+   parameters = dict(**track, **orbit, q=0.15, s=1.15, rho=0.005)
+   A_lens_only = mj.keplerian_binary_lightcurve(parameters, times, u1=0.5)
+
+.. _a-moving-binary-with-parallax-and-xallarap:
+
+Adding parallax and xallarap
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Build the Earth projection once per event. Compute the two offsets
+inside the model so that JAX can differentiate with respect to the
+parallax components and source orbit.
+
+.. code-block:: python
+
    projector = tr.set_parallax_ephem(tref, RA=270.0, Dec=-30.0)
 
    @jax.jit
@@ -40,24 +51,15 @@ orientation refer to ``tref``. Times are in days relative to JD 2450000.
        xallarap = tr.xallarap_offsets(
            times, xi=xi, period=65.0, tref=tref, inclination=0.4, phase=1.1,
        )
-       return lightcurve(
+       return mj.keplerian_binary_lightcurve(
            parameters, times, tref=tref, u1=0.5,
            parallax=parallax, xallarap=xallarap,
        )
 
-   result = model(parameters, times, piEN=0.11, piEE=-0.05, xi=0.023)
-   A = result.magnification
-   flagged_times = times[result.status != 0]
+   A = model(parameters, times, piEN=0.11, piEE=-0.05, xi=0.023)
 
-Build the projector once per event. Keeping the offsets inside ``model``
-lets JAX differentiate the magnification with respect to the parallax
-components and source orbit. Omit either keyword from ``lightcurve`` to leave
-out that motion. The same two keywords work for a static, linear or
-circular binary.
-
-The CPU solver retains its estimate when it flags an epoch. Inspect
-``flagged_times`` before using the curve in a fit. See
-:ref:`CPU result and status <cpu-status>` for the meaning of these flags.
+All four binary models accept ``parallax`` and ``xallarap`` independently.
+For numerical diagnostics see :ref:`CPU result and status <cpu-status>`.
 
 From offsets to source positions
 ---------------------------------
@@ -79,14 +81,15 @@ relative to that axis.
 
 .. code-block:: python
 
-   t0, tE, u0, q, s0, alpha, rho, *orbit_params = parameters
    s, lens_angle, sz = tr.keplerian_orbital_motion(
-       times, s0, 0.0, *orbit_params, tref=tref,
+       times, parameters["s"], 0.0, **orbit, tref=tref,
    )
-   w = tr.source_trajectory(times, t0, tE, u0, alpha, lens_angle=lens_angle)
-   A_lens_only = mj.mag_binary(w, rho, s=s, q=q, u1=0.5)
+   w = tr.source_trajectory(times, **track, lens_angle=lens_angle)
+   A_direct = mj.mag_binary(
+       w, parameters["rho"], s=s, q=parameters["q"], u1=0.5,
+   )
 
-This last calculation includes only lens motion. The line-of-sight
+This gives the same curve as ``A_lens_only``. The line-of-sight
 separation ``sz`` helps describe the orbit. Only the projected separation
 ``s`` enters the lens equation.
 
@@ -151,19 +154,17 @@ ratio sets the weight of each light curve in the observed passband.
        phase=1.1, q_source=0.6,
    )
    parallax = tr.parallax_offsets(times, 0.11, -0.05, projector)
-   secondary_params = parameters.at[6].set(0.003)  # rho of the secondary
-   primary = lightcurve(
+   secondary_params = dict(parameters, rho=0.003)
+   primary = mj.keplerian_binary_lightcurve(
        parameters, times, tref=tref, u1=0.5,
        parallax=parallax, xallarap=primary_offset,
    )
-   secondary = lightcurve(
+   secondary = mj.keplerian_binary_lightcurve(
        secondary_params, times, tref=tref, u1=0.6,
        parallax=parallax, xallarap=secondary_offset,
    )
    flux_ratio = 0.2  # unlensed F2 / F1
-   A1, A2 = primary.magnification, secondary.magnification
-   A_total = (A1 + flux_ratio * A2) / (1 + flux_ratio)
-   flagged_times = times[(primary.status | secondary.status) != 0]
+   A_total = (primary + flux_ratio * secondary) / (1 + flux_ratio)
 
 Annual parallax
 ---------------
@@ -172,32 +173,5 @@ Annual parallax
 
 .. autofunction:: parallax_offsets
 
-Ephemerides and projection
-~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. autofunction:: load_builtin_earth_ephemeris
-
-.. autofunction:: load_horizons_vectors_file
-
-.. autoclass:: HeliocentricEphemeris
-   :members: from_horizons_vectors_table
-
-.. autoclass:: EarthOrbitalParallaxProjector
-   :no-members:
-
-.. autofunction:: earth_orbital_parallax_offsets
-
-Keplerian approximation for Earth
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. autofunction:: set_parallax
-
-.. autofunction:: compute_parallax
-
-.. autofunction:: peri_vernal
-
-.. autofunction:: getpsi
-
-.. autofunction:: prepare_projection_basis
-
-.. autofunction:: project_earth_position
+The bundled ephemeris covers 2000–2050. For a custom table or a
+Keplerian approximation to Earth's orbit, see :doc:`ephemeris`.

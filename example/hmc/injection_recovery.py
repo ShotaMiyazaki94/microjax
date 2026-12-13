@@ -12,9 +12,6 @@ import sys
 import time
 
 import jax
-
-jax.config.update("jax_enable_x64", True)
-
 import jax.numpy as jnp
 import numpy as np
 import numpyro
@@ -24,6 +21,8 @@ from numpyro.distributions.transforms import LowerCholeskyAffine
 from numpyro.infer import MCMC, NUTS, init_to_value
 from scipy.optimize import minimize
 from scipy.special import expit, logit
+
+jax.config.update("jax_enable_x64", True)
 
 NAMES = ("t0", "tE", "u0", "q", "s", "alpha", "rho")
 LOG_INDICES = np.array([1, 3, 4, 6])
@@ -219,7 +218,7 @@ def main():
     numpyro.set_platform("cpu")
     numpyro.set_host_device_count(CPU_WORKERS)
 
-    from microjax import make_binary_lightcurve
+    from microjax import binary_lightcurve
     from plot import OUTPUT, plot_results
 
     devices = jax.local_devices(backend="cpu")
@@ -267,8 +266,7 @@ def main():
     (output / "run.json").write_text(json.dumps(config, indent=2) + "\n")
 
     with jax.default_device(device):
-        lightcurve = make_binary_lightcurve(backend="cpu")
-        forward_model = make_parallel_magnification(lightcurve)
+        forward_model = make_parallel_magnification(binary_lightcurve)
         times = jnp.linspace(-30.0, 30.0, NUM_OBSERVATIONS)
         print("Generating the mock light curve (the first call compiles the model).", flush=True)
         injected_flux = FLUX_TRUTH[0] * np.asarray(forward_model(jnp.asarray(TRUTH), times)) + FLUX_TRUTH[1]

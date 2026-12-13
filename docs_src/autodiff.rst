@@ -21,11 +21,10 @@ Use the same seven parameters and 500 observation times as before.
    import microjax as mj
 
    times = jnp.linspace(-5.0, 10.0, 500)
-   lightcurve = mj.make_binary_lightcurve(backend="cpu")
-   # t0, tE, u0, q, s, alpha, rho
-   parameters = jnp.array([
-       0.0, 10.0, 0.1, 0.001, 1.0, jnp.deg2rad(50.0), 0.005,
-   ])
+   parameters = dict(
+       t0=0.0, tE=10.0, u0=0.1, alpha=jnp.deg2rad(50.0),
+       q=0.001, s=1.0, rho=0.005,
+   )
 
 .. _values-and-derivatives-in-one-call:
 
@@ -34,7 +33,8 @@ Calculating the Jacobian
 
 ``jax.jacfwd`` differentiates the first argument by default. Here
 that means varying the event parameters while holding the observation
-times and limb darkening fixed. The CPU integrator's adaptive loops
+times and limb darkening fixed. Use floating-point values for all
+parameters you differentiate. The CPU integrator's adaptive loops
 require forward mode.
 
 For the plot we also need the magnification. Returning ``A`` twice
@@ -44,17 +44,17 @@ the second through unchanged in one model evaluation.
 .. code-block:: python
 
    def with_value(parameters, times):
-       A = lightcurve(parameters, times, u1=0.5)
+       A = mj.binary_lightcurve(parameters, times, u1=0.5)
        return A, A
 
    value_and_jacobian = jax.jit(jax.jacfwd(with_value, has_aux=True))
    jacobian, A = value_and_jacobian(parameters, times)
-   print(jacobian.shape)  # (500, 7)
+   print(jacobian["rho"].shape)  # (500,)
 
-Each row corresponds to one observation time. Each column corresponds
-to one entry in ``parameters``, so ``jacobian[:, 6]`` gives the derivative
-with respect to ``rho``. See :doc:`working_with_jax` for details on
-compilation and GPU use.
+The derivative dictionary has the same keys as ``parameters``.
+For a fit using a :ref:`parameter vector <lightcurve-vectors>`,
+the Jacobian is a matrix with one row per time and one column
+per parameter. See :doc:`working_with_jax` for compilation and GPU use.
 
 Looking at one derivative
 -------------------------
@@ -66,7 +66,7 @@ Looking at one derivative
    axes[0].plot(times, A, color="C0")
    axes[0].set_ylabel("Magnification")
    axes[1].axhline(0, color="0.8", linewidth=0.8)
-   axes[1].plot(times, jacobian[:, 6], color="C1")
+   axes[1].plot(times, jacobian["rho"], color="C1")
    axes[1].set(xlabel="Time (days)", ylabel=r"$\partial A / \partial\rho$")
    plt.show()
 

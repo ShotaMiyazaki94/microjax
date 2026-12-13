@@ -11,7 +11,7 @@ the files are in ``src/microjax/_magnification/cpu/``.
 Which epochs need integration?
 -------------------------------
 
-The function built by :func:`~microjax.make_binary_lightcurve` calls
+:func:`~microjax.binary_lightcurve` calls
 :func:`~microjax.trajectory.source_trajectory` to compute the source
 centres. For a moving binary the solver receives both the position
 in the :doc:`rotating frame <coordinates>` and the separation

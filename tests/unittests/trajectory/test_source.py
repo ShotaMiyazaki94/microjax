@@ -7,6 +7,24 @@ import numpy as np
 from microjax import trajectory as tr
 
 
+def test_trajectory_completion_and_explicit_compatibility_imports():
+    from microjax.trajectory import (
+        compute_parallax_ephem,
+        elliptic_orbital_motion_3d,
+        linear_orbital_motion_state_jit,
+        lom,
+    )
+
+    visible = {name for name in dir(tr) if not name.startswith("_")}
+    assert len(visible) == 8
+    assert visible | {"compute_parallax_ephem", "linear_orbital_motion_state_jit"} <= set(tr.__all__)
+    assert {"source_trajectory", "parallax_offsets", "keplerian_orbital_motion"} <= visible
+    assert not any(name.endswith(("_jit", "_state", "_3d")) for name in visible)
+    assert compute_parallax_ephem is tr.parallax_offsets
+    assert elliptic_orbital_motion_3d is tr.keplerian_orbital_motion
+    assert linear_orbital_motion_state_jit is lom.linear_orbital_motion_state_jit
+
+
 def test_circular_xallarap_references_the_primary_tangent_for_both_stars():
     t = jnp.array([0.0, 1.0, 2.0, 4.0])
     xi, q = 0.1, 0.5

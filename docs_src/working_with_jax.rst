@@ -14,12 +14,9 @@ operations inside the model.
 CPU and GPU
 -----------
 
-The ``backend`` argument chooses the integration algorithm. JAX chooses
-the device separately. The default algorithm is CPU.
-
-.. code-block:: python
-
-   lightcurve = mj.make_binary_lightcurve(backend="cpu")
+``mj.binary_lightcurve`` uses the CPU algorithm. To configure a
+different algorithm, call its ``make_`` function once. JAX chooses
+the device separately.
 
 On a GPU machine, use ``JAX_PLATFORMS=cpu python example/cpu/lightcurve.py``
 to restrict JAX to the CPU. For GPU evaluation, install
@@ -50,7 +47,7 @@ limb-darkening coefficient.
 
    @jax.jit
    def model(parameters, times):
-       return lightcurve(parameters, times, u1=0.5)
+       return mj.binary_lightcurve(parameters, times, u1=0.5)
 
    A = model(parameters, times)
 

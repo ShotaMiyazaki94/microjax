@@ -30,6 +30,9 @@ the mapping parameters.
    lens = triple_lens_geometry(s, q, q3, s3, psi)
    w = lens_eq(z - lens.shifted, nlenses=3, **lens.midpoint_params) + lens.shifted
 
+For saved fits with ``r3``, see :ref:`how to convert the third-lens
+coordinates <triple-midpoint-migration>`.
+
 .. autofunction:: microjax.point_source.lens_eq
 
 .. autofunction:: microjax.point_source.lens_eq_det_jac

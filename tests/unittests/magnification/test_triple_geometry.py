@@ -6,13 +6,23 @@ import numpy as np
 
 from microjax._magnification.gpu.lightcurve import _triple_prefilter
 from microjax._magnification.gpu.geometry.limb import calc_source_limb
-from microjax.lens_geometry import triple_lens_geometry
+from microjax.lens_geometry import third_lens_from_midpoint, triple_lens_geometry
 from microjax.multipole import mag_hexadecapole
 from microjax.point_source import _images_point_source, lens_eq, mag_point_source
 
 
 D13 = 0.45 + 0.4 * np.exp(0.7j)
 PARAMS = {"s": 0.9, "q": 0.3, "q3": 0.2, "s3": abs(D13), "psi": np.angle(D13)}
+
+
+def test_saved_midpoint_fits_preserve_third_lens_position():
+    # Lens 1 is 0.6 left of the midpoint. The last two offsets form 3-4-5 triangles.
+    r3 = jnp.array([0.0, 0.8, 0.8])
+    psi_old = jnp.array([0.0, jnp.pi / 2, -jnp.pi / 2])
+    s3, psi = jax.jit(third_lens_from_midpoint)(1.2, r3, psi_old)
+    np.testing.assert_allclose(s3, [0.6, 1.0, 1.0], atol=1e-15)
+    geometry = triple_lens_geometry(1.2, 0.3, 0.2, s3, psi)
+    np.testing.assert_allclose(geometry.r3_complex, [0.0, 0.8j, -0.8j], atol=1e-15)
 
 
 def test_third_lens_position_has_regular_derivatives_at_binary_midpoint():

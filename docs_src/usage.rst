@@ -20,10 +20,10 @@ Enable double precision before creating any arrays.
    import microjax as mj
 
    times = jnp.linspace(-5.0, 10.0, 500)  # days
-   # t0, tE, u0, q, s, alpha, rho
-   parameters = jnp.array([
-       0.0, 10.0, 0.1, 0.001, 1.0, jnp.deg2rad(50.0), 0.005,
-   ])
+   parameters = dict(
+       t0=0.0, tE=10.0, u0=0.1, alpha=jnp.deg2rad(50.0),
+       q=0.001, s=1.0, rho=0.005,
+   )
 
 At closest approach on day zero (``t0``), the source is 0.1 Einstein
 radii (``u0``) from the binary centre of mass. It travels one Einstein radius
@@ -38,13 +38,12 @@ Einstein radii.
 Calculating the magnification
 -----------------------------
 
-Create the light-curve function once. Pass the linear limb-darkening
-coefficient ``u1`` separately from the seven event parameters.
+Pass the linear limb-darkening coefficient ``u1`` separately.
+:func:`~microjax.binary_lightcurve` returns one magnification per time.
 
 .. code-block:: python
 
-   lightcurve = mj.make_binary_lightcurve(backend="cpu")
-   A = lightcurve(parameters, times, u1=0.5)
+   A = mj.binary_lightcurve(parameters, times, u1=0.5)
 
    fig, ax = plt.subplots(figsize=(7, 3.5), layout="constrained")
    ax.plot(times, A, color="C0")
@@ -64,8 +63,8 @@ both over the same two days.
 
 .. code-block:: python
 
-   larger = parameters.at[6].set(0.01)
-   A_larger = lightcurve(larger, times, u1=0.5)
+   larger = dict(parameters, rho=0.01)
+   A_larger = mj.binary_lightcurve(larger, times, u1=0.5)
 
    fig, ax = plt.subplots(figsize=(7, 3.5), layout="constrained")
    ax.plot(times, A, label="ρ = 0.005")
@@ -74,7 +73,7 @@ both over the same two days.
    ax.legend()
    plt.show()
 
-The original ``parameters`` array is unchanged. :doc:`autodiff` shows
+The original dictionary is unchanged. :doc:`autodiff` shows
 how to measure this sensitivity to source radius at each time.
 For a moving binary or an orbiting source, see :doc:`api/trajectory`.
 

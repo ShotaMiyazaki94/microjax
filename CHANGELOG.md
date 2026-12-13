@@ -4,13 +4,18 @@
 
 This release introduces a new API for binary- and triple-lens modeling.
 
-- Import `mag_binary` and `mag_triple` directly from `microjax` to calculate
-  magnification at source positions. Use `make_mag_binary` or `make_mag_triple`
-  to choose `backend="cpu"` or `backend="gpu"` once; CPU is the default.
-- For event modeling, `make_binary_lightcurve` and `make_triple_lightcurve`
-  return `lightcurve(parameters, times, u1=...)`. Binary parameters are
-  `[t0, tE, u0, q, s, alpha, rho]`. Triples append `[q3, s3, psi]`.
-  These fixed-length arrays support JIT compilation and forward Jacobians.
+- Call `binary_lightcurve(parameters, times, u1=...)` or `triple_lightcurve`
+  for a static lens. For a moving binary use `linear_binary_lightcurve`,
+  `circular_binary_lightcurve` or `keplerian_binary_lightcurve`. All four
+  binary models accept `parallax` and `xallarap` offsets independently.
+- Pass a dictionary to get derivatives by name with `jax.jacfwd`. For an
+  array, `parameter_names` gives the input and Jacobian column order.
+  Binary parameters are `[t0, tE, u0, q, s, alpha, rho]`. Triples append
+  `[q3, s3, psi]`.
+- Use `mag_binary` or `mag_triple` at known source positions. A binary
+  can take a separation per position. All seven functions use the CPU
+  algorithm by default. Use their `make_` counterparts for GPU evaluation
+  or CPU status flags.
 - Triple lenses now measure both separations from lens 1, as in
   VBMicrolensing's `TripleLightCurve`. The source origin remains the centre
   of mass of lenses 1 and 2. **Convert saved midpoint parameters before use.**
@@ -19,20 +24,17 @@ This release introduces a new API for binary- and triple-lens modeling.
   entries together and recompute any parameter derivatives.
 
   ```python
-  d13 = s / 2 + r3 * np.exp(1j * psi_old)
-  s3, psi = np.abs(d13), np.angle(d13)
+  from microjax.lens_geometry import third_lens_from_midpoint
+  s3, psi = third_lens_from_midpoint(s, r3, psi_old)
   ```
 
   The low-level lens mapping and multipole expansion take the complex
   midpoint coordinate `r3_complex`. Obtain their keyword arguments from
   `triple_lens_geometry(s, q, q3, s3, psi).midpoint_params`.
-- Moving binary lenses use `make_linear_binary_lightcurve`,
-  `make_circular_binary_lightcurve` or `make_keplerian_binary_lightcurve`.
-  All four binary curves accept `parallax` and `xallarap` offsets. For a
-  custom trajectory, `mag_binary` accepts a separation per position.
 - Added `source_trajectory` and `xallarap_offsets` for one or two luminous
   sources. The ephemeris function `compute_parallax_ephem` is also available
-  as `parallax_offsets`. Earlier orbit, `_state` and `_jit` names still work.
+  as `parallax_offsets`. `dir(microjax.trajectory)` shows the eight main
+  functions. Earlier orbit, `_state` and `_jit` imports still work.
 - Circular lens orbits now preserve the sign of `w3`. Reversing it mirrors
   the orbit across the sky plane. A nonzero `w1` with `w3=0` cannot describe
   a circular orbit and returns NaNs. Keplerian orbits use the supplied `ar`

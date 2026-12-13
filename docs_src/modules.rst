@@ -1,10 +1,10 @@
 API reference
 =============
 
-Choose a :doc:`light curve <api/magnification>` for a binary or triple lens.
-See :doc:`api/trajectory` for parallax, xallarap and lens orbital motion.
-For a custom trajectory, pass complex source positions to the
-:ref:`source-position functions <source-position-api>`.
+With observation times, start with :func:`~microjax.binary_lightcurve`
+or :func:`~microjax.triple_lightcurve`. For orbital motion, parallax
+or xallarap, see :doc:`api/trajectory`. With known source positions,
+use :func:`~microjax.mag_binary` or :func:`~microjax.mag_triple`.
 
 .. toctree::
    :maxdepth: 1
@@ -20,5 +20,6 @@ Lower-level routines
 .. toctree::
    :maxdepth: 1
 
+   api/ephemeris
    api/multipole
    api/poly_solver

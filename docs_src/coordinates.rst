@@ -231,12 +231,22 @@ appends :math:`(\ln s_3,\ln q_3,\psi)`. Apply the
 See the :ref:`triple-lens example <triple-example>` for a full light
 curve and its derivatives.
 
+.. _triple-midpoint-migration:
+
 .. note::
 
-   If you have a saved fit using the former midpoint distance ``r3``,
-   convert the last two entries together. Compute
-   ``d13 = s / 2 + r3 * np.exp(1j * psi_old)`` and take its magnitude
-   and angle as above. The array length is unchanged.
+   **Saved fits using the old midpoint convention.** Both parameter
+   arrays have ten entries, so microJAX cannot tell them apart. Convert
+   the final two entries together before reusing a fit. The other eight
+   entries stay unchanged.
+
+   .. code-block:: python
+
+      from microjax.lens_geometry import third_lens_from_midpoint
+
+      # The third lens in the figure lies 0.3 right and 0.6 above the midpoint.
+      r3, psi_old = abs(0.3 + 0.6j), np.angle(0.3 + 0.6j)
+      s3, psi = third_lens_from_midpoint(s, r3, psi_old)
 
 .. _binary lens coordinates: https://github.com/valboz/VBMicrolensing/blob/main/docs/python/BinaryLenses.md
 .. _trajectory equations: https://github.com/valboz/VBMicrolensing/blob/main/docs/python/LightCurves.md#binary-lens-light-curve

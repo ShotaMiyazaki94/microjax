@@ -1,46 +1,69 @@
 Finite-source magnification
 ===========================
 
-Use observation times for a model below or
-:ref:`source positions <source-position-api>` for a custom trajectory.
-The default is ``backend="cpu"``. See :doc:`../usage` for a binary event,
-:doc:`../coordinates` for the VBMicrolensing conventions and
-:doc:`../finite_source_cpu` for the image integration.
+With observation times, choose a light curve below. With a custom
+trajectory, pass :ref:`source positions <source-position-api>`.
+Both return one magnification per input. Use a :ref:`configured
+function <configured-magnification>` for GPU evaluation or CPU warnings.
 
 .. _event-light-curves:
 
 Light curves from parameters
 ----------------------------
 
-Each function below creates a ``lightcurve(parameters, times, u1=0.0)``.
-For every binary lens, ``parameters`` starts with ``[t0, tE, u0, q, s, alpha, rho]``.
-For a moving lens, append the orbital parameters in the order shown.
+Pass a dictionary of physical parameters or a :ref:`vector <lightcurve-vectors>`
+and a one-dimensional array of observation times. The default solver
+uses the CPU algorithm. The linear limb-darkening coefficient ``u1``
+defaults to zero.
+
+.. code-block:: python
+
+   import jax
+   jax.config.update("jax_enable_x64", True)
+
+   import jax.numpy as jnp
+   import microjax as mj
+
+   times = jnp.linspace(-5.0, 10.0, 500)
+   parameters = dict(t0=0.0, tE=10.0, u0=0.1, q=0.001, s=1.0,
+                     alpha=jnp.deg2rad(50.0), rho=0.005)
+   A = mj.binary_lightcurve(parameters, times, u1=0.5)
+
+.. py:function:: microjax.binary_lightcurve
+                 microjax.linear_binary_lightcurve
+                 microjax.circular_binary_lightcurve
+                 microjax.keplerian_binary_lightcurve
+                 microjax.triple_lightcurve
+   :no-typesetting:
 
 .. list-table::
    :header-rows: 1
-   :widths: 17 50 33
+   :widths: 19 47 34
 
    * - Lens
-     - Light curve
+     - Function
      - Extra parameters
-   * - Static
-     - :func:`~microjax.make_binary_lightcurve`
+   * - Static binary
+     - ``binary_lightcurve``
      - None
-   * - Linear
-     - :func:`~microjax.make_linear_binary_lightcurve`
+   * - :func:`Linear <microjax.trajectory.linear_orbital_motion>`
+     - ``linear_binary_lightcurve``
      - ``ds_dt, dtheta_dt``
-   * - Circular
-     - :func:`~microjax.make_circular_binary_lightcurve`
+   * - :func:`Circular <microjax.trajectory.circular_orbital_motion>`
+     - ``circular_binary_lightcurve``
      - ``w1, w2, w3``
-   * - Keplerian
-     - :func:`~microjax.make_keplerian_binary_lightcurve`
+   * - :func:`Keplerian <microjax.trajectory.keplerian_orbital_motion>`
+     - ``keplerian_binary_lightcurve``
      - ``w1, w2, w3, szs, ar``
+   * - :ref:`Triple <third-lens-coordinates>`
+     - ``triple_lightcurve``
+     - ``q3, s3, psi``
 
-The linear model describes a short arc when the data constrain only the
-instantaneous changes in separation and angle. A circular orbit imposes
-constant three-dimensional separation. Use the Keplerian model to allow
-eccentricity. See :doc:`trajectory` for a worked example with annual parallax
-and source orbital motion (xallarap).
+The four binary models accept ``parallax`` and ``xallarap`` offsets
+independently. For a moving binary, ``tref`` sets the reference epoch
+of the orbit and defaults to ``t0``. See :doc:`trajectory` for a
+Keplerian example. For a triple, measure ``s3`` and ``psi`` from lens 1.
+:ref:`Convert saved midpoint fits <triple-midpoint-migration>` before use.
 
 .. list-table::
    :header-rows: 1
@@ -49,7 +72,7 @@ and source orbital motion (xallarap).
    * - Track parameter
      - Meaning
    * - ``t0``
-     - Closest approach of the unperturbed track to the centre of mass of lenses 1 and 2.
+     - Time of closest approach to the centre of mass of lenses 1 and 2 on the unperturbed track.
    * - ``tE``
      - Time to move one Einstein radius, in the same units as ``times`` and ``t0``.
    * - ``u0``
@@ -57,19 +80,28 @@ and source orbital motion (xallarap).
    * - ``alpha``
      - Trajectory angle from the binary axis at ``tref`` (default ``t0``), in radians.
 
-Pass the linear limb-darkening coefficient ``u1`` separately. In the
-:doc:`Jacobian <../autodiff>`, each row corresponds to one observation
-and the columns follow the order of ``parameters``.
+.. _lightcurve-vectors:
 
-.. autofunction:: microjax.make_binary_lightcurve
+Parameter vectors and derivatives
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. autofunction:: microjax.make_linear_binary_lightcurve
+For an array, use the order in ``parameter_names``. Every model
+starts with ``t0, tE, u0, q, s, alpha, rho`` and appends the extra
+parameters in the table above.
 
-.. autofunction:: microjax.make_circular_binary_lightcurve
+.. code-block:: python
 
-.. autofunction:: microjax.make_keplerian_binary_lightcurve
+   names = mj.binary_lightcurve.parameter_names
+   vector = jnp.array([parameters[key] for key in names])
+   A = mj.binary_lightcurve(vector, times, u1=0.5)
 
-.. autofunction:: microjax.make_triple_lightcurve
+Use floating-point values for every parameter you differentiate.
+With a vector, :doc:`jax.jacfwd <../autodiff>` gives one column per
+parameter in that order. With a dictionary, use ``jacobian["rho"]``
+for the source-radius derivative.
+
+When porting a VBMicrolensing fit, convert logarithms to physical
+values and check the :ref:`parameter order and angle <vbm-coordinates>`.
 
 .. _source-position-api:
 
@@ -94,10 +126,6 @@ For a triple, keep all lens parameters fixed.
 .. autofunction:: microjax.mag_binary
 
 .. autofunction:: microjax.mag_triple
-
-.. autofunction:: microjax.make_mag_binary
-
-.. autofunction:: microjax.make_mag_triple
 
 .. _lens-coordinates:
 
@@ -153,10 +181,35 @@ The source brightness follows
 Its disk-average brightness is proportional to :math:`1-u_1/3`, which is
 included in the magnification normalization.
 
+.. _configured-magnification:
+
+Configuring a solver
+--------------------
+
+.. py:function:: microjax.make_binary_lightcurve
+                 microjax.make_linear_binary_lightcurve
+                 microjax.make_circular_binary_lightcurve
+                 microjax.make_keplerian_binary_lightcurve
+                 microjax.make_triple_lightcurve
+                 microjax.make_mag_binary
+                 microjax.make_mag_triple
+   :no-typesetting:
+
+Prefix any of the seven function names with ``make_`` to choose the
+solver once, before compiling with JAX. All accept the keyword options
+``backend="cpu"``, ``config=None`` and ``return_info=False``. The resulting
+function takes the same arguments as the original.
+
+.. code-block:: python
+
+   model = mj.make_binary_lightcurve(return_info=True)
+   result = model(parameters, times, u1=0.5)
+   flagged_times = times[result.status != 0]
+
 .. _cpu-status:
 
 CPU result and status
----------------------
+~~~~~~~~~~~~~~~~~~~~~
 
 Set ``return_info=True`` when creating a CPU function. Inspect
 ``result.status != 0`` to find observations where the solver detected
@@ -170,7 +223,7 @@ no bound on the magnification error.
 .. _gpu-configuration:
 
 GPU configuration
------------------
+~~~~~~~~~~~~~~~~~
 
 With ``backend="gpu"``, optionally pass the matching configuration as ``config``.
 The GPU returns ``NaN`` for detected failures. Only the CPU supports

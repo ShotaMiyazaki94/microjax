@@ -48,14 +48,13 @@ measure both separations and the angle between them.
    import microjax as mj
 
    d13 = 0.85 + 1.2j  # from lens 1 to lens 3
-   # t0, tE, u0, q, s, alpha, rho, q3, s3, psi
-   parameters = jnp.array([
-       0.0, 10.0, 0.1, 0.1, 1.1, jnp.deg2rad(50.0), 0.01,
-       0.01, abs(d13), jnp.angle(d13),
-   ])
+   parameters = dict(
+       t0=0.0, tE=10.0, u0=0.1, alpha=jnp.deg2rad(50.0),
+       q=0.1, s=1.1, rho=0.01,
+       q3=0.01, s3=abs(d13), psi=jnp.angle(d13),
+   )
    times = jnp.linspace(-5.0, 10.0, 1000)
-   lightcurve = mj.make_triple_lightcurve(backend="cpu")
-   A = lightcurve(parameters, times, u1=0.5)
+   A = mj.triple_lightcurve(parameters, times, u1=0.5)
 
 .. figure:: ../../example/cpu/triple_jacobian.png
    :alt: Triple light curve, lens geometry and ten derivative curves.

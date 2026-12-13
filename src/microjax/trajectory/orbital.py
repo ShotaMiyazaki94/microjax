@@ -31,7 +31,7 @@ def linear_orbital_motion(
     For ``dt = t - tref``, return ``(s0 + ds_dt * dt, alpha0 + dalpha_dt * dt)``
     with each result shaped like ``t``. The rates are in Einstein radii and
     radians per unit time. The lens rotation rate ``dalpha_dt`` corresponds
-    to ``dtheta_dt`` in :func:`~microjax.make_linear_binary_lightcurve`.
+    to ``dtheta_dt`` in :func:`~microjax.linear_binary_lightcurve`.
     """
     dt = jnp.asarray(t) - tref
     return s0 + ds_dt * dt, alpha0 + dalpha_dt * dt
