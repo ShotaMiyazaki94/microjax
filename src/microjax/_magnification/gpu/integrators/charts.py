@@ -5,6 +5,8 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
+from microjax.lens_geometry import BinaryGeometry
+
 from ..geometry.topology import (
     RADIAL_CAPACITY,
     RADIAL_INTERVAL_CAPACITY,
@@ -13,7 +15,6 @@ from ..geometry.topology import (
     define_radial_topology,
     track_limb_images,
 )
-from ...geometry import BinaryGeometry
 from ..roots.level_set import binary_level_set, triple_level_set
 from .common import Array
 

@@ -152,6 +152,31 @@ def _validated_magnification(result):
     return jnp.where(valid, result.magnification, jnp.nan)
 
 
+def _boundary_options(config):
+    """Fixed integration settings shared by both lens models and brightness profiles."""
+    return dict(
+        Nlimb=config.n_limb,
+        margin_r=_BOUNDARY_MARGIN_R,
+        angular_atol=_BOUNDARY_ABSOLUTE_TOLERANCE,
+        relative_tolerance=_BOUNDARY_RELATIVE_TOLERANCE,
+        parallel_regions=_PARALLEL_REGIONS,
+        max_radial_subdivisions=1,
+        radial_strategy="fixed",
+        radial_chunk_size=config.radial_chunk_size,
+        return_info=True,
+    )
+
+
+def _integrate_selected(w_points, multipole, accepted, boundary, config):
+    """Replace the multipole estimate only where a full integral is needed."""
+    if w_points.shape[0] == 0:
+        return multipole
+    full_points, indices, n_active = _select_full_points(w_points, accepted)
+    tile_size = min(config.source_tile_size, w_points.shape[0])
+    full_values = _tiled_vmap_active_scalar(boundary, full_points, n_active, tile_size)
+    return _scatter_full_values(multipole, indices, full_values)
+
+
 @partial(
     jit,
     static_argnames=("u1", "config"),
@@ -201,72 +226,27 @@ def mag_binary(
 
     multipole, accepted, _, _ = _binary_prefilter(w_points, rho, u1, s, q)
 
-    def make_boundary():
+    options = dict(
+        **_boundary_options(config),
+        s=s,
+        q=q,
+        fixed_radial_order=19,
+        robust_roots=False,
+        certify_topology=False,
+        _planetary_local_chart=True,
+        _radial_interval_capacity=_FAST_RADIAL_INTERVAL_CAPACITY,
+    )
+
+    def boundary(w):
         if u1 == 0.0:
-
-            def boundary(w):
-                result = mag_uniform_boundary(
-                    w,
-                    rho,
-                    margin_r=_BOUNDARY_MARGIN_R,
-                    Nlimb=config.n_limb,
-                    angular_atol=_BOUNDARY_ABSOLUTE_TOLERANCE,
-                    relative_tolerance=_BOUNDARY_RELATIVE_TOLERANCE,
-                    parallel_regions=_PARALLEL_REGIONS,
-                    max_radial_subdivisions=1,
-                    fixed_radial_order=19,
-                    robust_roots=False,
-                    certify_topology=False,
-                    radial_strategy="fixed",
-                    radial_chunk_size=config.radial_chunk_size,
-                    return_info=True,
-                    _planetary_local_chart=True,
-                    _radial_interval_capacity=_FAST_RADIAL_INTERVAL_CAPACITY,
-                    s=s,
-                    q=q,
-                )
-                return _validated_magnification(result)
-
+            result = mag_uniform_boundary(w, rho, **options)
         else:
+            result = mag_limb_dark_boundary(
+                w, rho, u1=u1, deep_topology_sampling=False, angular_profile_subdivisions=1, **options
+            )
+        return _validated_magnification(result)
 
-            def boundary(w):
-                result = mag_limb_dark_boundary(
-                    w,
-                    rho,
-                    u1=u1,
-                    margin_r=_BOUNDARY_MARGIN_R,
-                    Nlimb=config.n_limb,
-                    angular_atol=_BOUNDARY_ABSOLUTE_TOLERANCE,
-                    relative_tolerance=_BOUNDARY_RELATIVE_TOLERANCE,
-                    parallel_regions=_PARALLEL_REGIONS,
-                    max_radial_subdivisions=1,
-                    robust_roots=False,
-                    deep_topology_sampling=False,
-                    radial_strategy="fixed",
-                    certify_topology=False,
-                    fixed_radial_order=19,
-                    radial_chunk_size=config.radial_chunk_size,
-                    angular_profile_subdivisions=1,
-                    return_info=True,
-                    _planetary_local_chart=True,
-                    _radial_interval_capacity=_FAST_RADIAL_INTERVAL_CAPACITY,
-                    s=s,
-                    q=q,
-                )
-                return _validated_magnification(result)
-
-        return boundary
-
-    if w_points.shape[0] == 0:
-        return multipole
-    full_points, indices, n_active = _select_full_points(w_points, accepted)
-    tile_size = min(config.source_tile_size, w_points.shape[0])
-
-    def solve(boundary):
-        full_values = _tiled_vmap_active_scalar(boundary, full_points, n_active, tile_size)
-        return _scatter_full_values(multipole, indices, full_values)
-
-    return solve(make_boundary())
+    return _integrate_selected(w_points, multipole, accepted, boundary, config)
 
 
 @partial(
@@ -322,62 +302,23 @@ def mag_triple(
 
     multipole, accepted = _triple_prefilter(w_points, rho, u1, s, q, q3, r3, psi)
 
-    if u1 == 0.0:
+    options = dict(
+        **_boundary_options(config),
+        s=s,
+        q=q,
+        q3=q3,
+        r3=r3,
+        psi=psi,
+        _compact_local_chart=True,
+    )
 
-        def boundary(w):
-            result = mag_uniform_triple_boundary(
-                w,
-                rho,
-                s=s,
-                q=q,
-                q3=q3,
-                r3=r3,
-                psi=psi,
-                Nlimb=config.n_limb,
-                margin_r=_BOUNDARY_MARGIN_R,
-                angular_atol=_BOUNDARY_ABSOLUTE_TOLERANCE,
-                relative_tolerance=_BOUNDARY_RELATIVE_TOLERANCE,
-                parallel_regions=_PARALLEL_REGIONS,
-                max_radial_subdivisions=1,
-                radial_strategy="fixed",
-                radial_chunk_size=config.radial_chunk_size,
-                fixed_radial_order=31,
-                _compact_local_chart=True,
-                return_info=True,
-            )
-            return _validated_magnification(result)
-
-    else:
-
-        def boundary(w):
+    def boundary(w):
+        if u1 == 0.0:
+            result = mag_uniform_triple_boundary(w, rho, fixed_radial_order=31, **options)
+        else:
             result = mag_limb_dark_boundary(
-                w,
-                rho,
-                s=s,
-                q=q,
-                q3=q3,
-                r3=r3,
-                psi=psi,
-                nlenses=3,
-                u1=u1,
-                Nlimb=config.n_limb,
-                margin_r=_BOUNDARY_MARGIN_R,
-                angular_atol=_BOUNDARY_ABSOLUTE_TOLERANCE,
-                relative_tolerance=_BOUNDARY_RELATIVE_TOLERANCE,
-                parallel_regions=_PARALLEL_REGIONS,
-                max_radial_subdivisions=1,
-                radial_strategy="fixed",
-                certify_topology=False,
-                radial_chunk_size=config.radial_chunk_size,
-                angular_profile_subdivisions=1,
-                _compact_local_chart=True,
-                return_info=True,
+                w, rho, nlenses=3, u1=u1, certify_topology=False, angular_profile_subdivisions=1, **options
             )
-            return _validated_magnification(result)
+        return _validated_magnification(result)
 
-    if w_points.shape[0] == 0:
-        return multipole
-    full_points, indices, n_active = _select_full_points(w_points, accepted)
-    tile_size = min(config.source_tile_size, w_points.shape[0])
-    full_values = _tiled_vmap_active_scalar(boundary, full_points, n_active, tile_size)
-    return _scatter_full_values(multipole, indices, full_values)
+    return _integrate_selected(w_points, multipole, accepted, boundary, config)

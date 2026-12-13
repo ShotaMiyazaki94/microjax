@@ -15,12 +15,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from microjax.lens_geometry import binary_geometry
 from microjax.point_source import lens_eq
 from microjax.poly_solver import poly_roots
-from ...geometry import binary_geometry
+
 from ..geometry.topology import RADIAL_OK, RADIAL_TOPOLOGY, track_limb_images
 from .common import Array
-
 
 _MAX_EXTREMA = 20
 _LINE_DEGREE = 6

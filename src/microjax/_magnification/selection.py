@@ -10,9 +10,9 @@ from functools import partial
 import jax.numpy as jnp
 from jax import jit, lax
 
+from microjax.lens_geometry import binary_geometry
 from microjax.multipole import mag_hexadecapole
 from microjax.point_source import _images_point_source
-from .geometry import binary_geometry
 
 Array = jnp.ndarray
 
@@ -90,7 +90,6 @@ def _caustics_proximity_test(
     # False images test
     Jhat = 1 - jnp.abs(fp_z * fp_zhat)
     factor = jnp.abs(J * Jhat**2 / (Jhat * fpp_zbar * fp_z - jnp.conjugate(Jhat) * fpp_z * fp_zbar * fp_zhat))
-    n_false = (~z_mask).sum(axis=0)
     if nlenses == 2:
         # A binary polynomial has one conjugate ghost pair, so the historical
         # half-sum estimates that pair's caustic distance.
@@ -100,26 +99,16 @@ def _caustics_proximity_test(
         # all six false-root scales lets distant pairs hide the one that is
         # about to become physical. Every pair must therefore clear the guard.
         false_image_scale = jnp.min(jnp.where(~z_mask, factor, jnp.inf), axis=0)
-    test_false_images = false_image_scale > c_f * (rho + rho_min)
-    test_false_images = jnp.where(
-        n_false == 0,
-        jnp.ones_like(test_false_images, dtype=jnp.bool_),
-        test_false_images,
-    )
+    test_false_images = jnp.all(z_mask, axis=0) | (false_image_scale > c_f * (rho + rho_min))
     return test_false_images & test_multipole_and_cusp
 
 
-def _planetary_caustic_test(w: Array, rho: float, c_p: float = 2.0, **params) -> Array:
+def _planetary_caustic_test(w: Array, rho: float, *, a, e1, c_p: float = 2.0) -> Array:
     """Exclude regions too close to planetary caustics for small mass ratios."""
-    e1, a = params["e1"], params["a"]
     s = 2 * a
     q = e1 / (1.0 - e1)
-    # ``w`` uses the symmetric internal lens frame, with the primary at
-    # ``-a`` and the planet at ``+a``.  The leading-order planetary-caustic
-    # centre is ``s - 1 / s`` in the primary-centred frame and therefore
-    # ``a - 1 / s`` here.  Using ``-1 / s`` silently placed this guard one
-    # half-separation too far to the left, which could admit finite sources
-    # crossing a wide planetary caustic into the multipole path.
+    # The leading-order centre s - 1/s relative to the primary is a - 1/s
+    # relative to the midpoint used by w.
     w_pc = a - 1 / s
     delta_pc = 3 * jnp.sqrt(q) / s
     return (w_pc - w).real ** 2 + (w_pc - w).imag ** 2 > c_p * (rho**2 + delta_pc**2)
@@ -150,8 +139,6 @@ def _binary_prefilter(
         rho,
         nlenses=2,
         u1=jnp.stack((u1, jnp.zeros_like(u1))),
-        s=s,
-        q=q,
         a=lens.a,
         e1=lens.e1,
     )
@@ -165,8 +152,6 @@ def _binary_prefilter(
         rho,
         trigger_delta_mu_multi,
         nlenses=2,
-        s=s,
-        q=q,
         a=lens.a,
         e1=lens.e1,
         c_m=c_m,
@@ -175,7 +160,7 @@ def _binary_prefilter(
     )
     accepted = lax.cond(
         q < 0.01,
-        lambda _: (test1 & _planetary_caustic_test(w_points_shifted, rho, s=s, q=q, a=lens.a, e1=lens.e1)),
+        lambda _: test1 & _planetary_caustic_test(w_points_shifted, rho, a=lens.a, e1=lens.e1),
         lambda _: test1,
         operand=None,
     )

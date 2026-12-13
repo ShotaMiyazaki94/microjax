@@ -105,7 +105,6 @@ def plot_triple_boundary_construction(
         radial_intervals[:, 1:] - radial_intervals[:, :1]
     ) * interval_fractions[None, :]
     profile_radii = profile_radii_by_interval.reshape(-1)
-    cell_tolerance = 64.0 * jnp.finfo(jnp.float64).eps
     angular = jax.jit(
         jax.vmap(
             lambda radius: angular_intervals_triple_roots(
@@ -115,7 +114,6 @@ def plot_triple_boundary_construction(
                 w_shifted,
                 rho,
                 geometry.shifted,
-                cell_tolerance,
                 a=geometry.a,
                 e1=geometry.e1,
                 e2=geometry.e2,

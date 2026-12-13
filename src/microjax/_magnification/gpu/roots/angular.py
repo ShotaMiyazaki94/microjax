@@ -1,9 +1,8 @@
-"""Resolution-free angular integration for binary and triple inverse ray shooting.
+"""Find the arcs of an image-plane ring that map inside the source.
 
-The production path solves the associated degree-six self-inversive polynomial
-and validates every unit-circle root.  A conservative interval-classification
-implementation is retained as an independent oracle and difficult-ring
-fallback building block.  Neither path accepts a dense angular grid length.
+The source limb gives a self-inversive polynomial of degree six for a binary
+lens or eight for a triple lens. Validated unit-circle roots split the ring
+into arcs. We map each arc's midpoint to test source membership.
 """
 
 from __future__ import annotations
@@ -27,9 +26,6 @@ ANGULAR_CAPACITY = 1
 ANGULAR_DEGENERATE = 2
 ANGULAR_ROOT_FAILURE = 4
 
-_INITIAL_CELLS = 16
-_CELL_CAPACITY = 64
-_MAX_DEPTH = 32
 _BINARY_INSIDE_INTERVAL_CAPACITY = 4
 _TRIPLE_INSIDE_INTERVAL_CAPACITY = 5
 
@@ -49,6 +45,11 @@ class AngularIntervals(NamedTuple):
     n_intervals: Array
     error: Array
     status: Array
+
+    def total_width(self) -> Array:
+        active = jnp.arange(self.intervals.shape[0]) < self.n_intervals
+        widths = self.intervals[:, 1] - self.intervals[:, 0]
+        return jnp.sum(jnp.where(active, widths, 0.0))
 
 
 def evaluate_fourier(coefficients: Array, theta: Array) -> Array:
@@ -408,7 +409,6 @@ def angular_intervals_binary_roots(
     w_center_shifted: complex,
     rho: float,
     shifted: float,
-    cell_tolerance: float,
     *,
     a: float,
     e1: float,
@@ -421,11 +421,9 @@ def angular_intervals_binary_roots(
     The self-inversive polynomial is obtained directly from the degree-three
     Fourier coefficients. All roots are solved in a fixed shape, polished
     against the original Fourier level set, and validated before they
-    partition the requested angular interval. ``cell_tolerance`` remains in
-    the common interface but does not select a sampling resolution.
+    partition the requested angular interval.
     """
 
-    del cell_tolerance
     fourier = binary_level_set_fourier(
         r,
         w_center_shifted,
@@ -453,7 +451,6 @@ def angular_intervals_triple_roots(
     w_center_shifted: complex,
     rho: float,
     shifted: complex,
-    cell_tolerance: float,
     *,
     a: float,
     e1: float,
@@ -463,7 +460,6 @@ def angular_intervals_triple_roots(
 ) -> AngularIntervals:
     """Return inside intervals from the degree-eight triple boundary roots."""
 
-    del cell_tolerance
     fourier = triple_level_set_fourier(
         r,
         w_center_shifted,
@@ -491,7 +487,6 @@ def angular_measure_binary_roots(
     w_center_shifted: complex,
     rho: float,
     shifted: float,
-    cell_tolerance: float,
     *,
     a: float,
     e1: float,
@@ -508,17 +503,13 @@ def angular_measure_binary_roots(
         w_center_shifted,
         rho,
         shifted,
-        cell_tolerance,
         a=a,
         e1=e1,
         robust_roots=robust_roots,
         chart_center=chart_center,
         propagate_coefficient_padding=propagate_coefficient_padding,
     )
-    active = jnp.arange(_BINARY_INSIDE_INTERVAL_CAPACITY) < result.n_intervals
-    widths = result.intervals[:, 1] - result.intervals[:, 0]
-    measure = jnp.sum(jnp.where(active, widths, 0.0))
-    return AngularMeasure(measure, result.error, result.status)
+    return AngularMeasure(result.total_width(), result.error, result.status)
 
 
 def angular_measure_triple_roots(
@@ -528,7 +519,6 @@ def angular_measure_triple_roots(
     w_center_shifted: complex,
     rho: float,
     shifted: complex,
-    cell_tolerance: float,
     *,
     a: float,
     e1: float,
@@ -545,14 +535,10 @@ def angular_measure_triple_roots(
         w_center_shifted,
         rho,
         shifted,
-        cell_tolerance,
         a=a,
         e1=e1,
         e2=e2,
         r3_complex=r3_complex,
         chart_center=chart_center,
     )
-    active = jnp.arange(_TRIPLE_INSIDE_INTERVAL_CAPACITY) < result.n_intervals
-    widths = result.intervals[:, 1] - result.intervals[:, 0]
-    measure = jnp.sum(jnp.where(active, widths, 0.0))
-    return AngularMeasure(measure, result.error, result.status)
+    return AngularMeasure(result.total_width(), result.error, result.status)

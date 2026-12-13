@@ -215,7 +215,6 @@ def mag_uniform_triple_boundary(
     relative_tolerance_grid = jnp.asarray(relative_tolerance, dtype=real_dtype)
     output_dtype = jnp.asarray(w_center).real.dtype
     normalization = jnp.pi * rho_grid**2
-    cell_tolerance = 64.0 * jnp.finfo(real_dtype).eps
 
     def radial_integrand(radius, interval_parameter=None):
         chart_center = interval_parameter[0] if _compact_local_chart else 0.0 + 0.0j
@@ -226,7 +225,6 @@ def mag_uniform_triple_boundary(
             w_center_shifted_grid,
             rho_grid,
             shifted_grid,
-            cell_tolerance,
             a=a_grid,
             e1=e1_grid,
             e2=e2_grid,
@@ -239,9 +237,7 @@ def mag_uniform_triple_boundary(
             )
             intervals = intervals._replace(intervals=owned, n_intervals=n_owned)
 
-        active = jnp.arange(intervals.intervals.shape[0]) < intervals.n_intervals
-        widths = intervals.intervals[:, 1] - intervals.intervals[:, 0]
-        hard_measure = jnp.sum(jnp.where(active, widths, 0.0))
+        hard_measure = intervals.total_width()
         soft_intervals = intervals._replace(intervals=lax.stop_gradient(intervals.intervals))
 
         def soft_brightness(theta):

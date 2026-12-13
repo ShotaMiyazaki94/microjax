@@ -33,8 +33,8 @@ This release introduces a new API for binary- and triple-lens modeling.
   valid samples.
 - Removed the old dense-grid, retry, and contour implementations and their
   separate APIs. Numerical internals now live under `microjax._magnification`.
-  CPU and GPU implementations have sibling `cpu/` and `gpu/` packages, with
-  common geometry and multipole selection alongside the API.
+  CPU and GPU implementations share the coordinate transforms in
+  `microjax.lens_geometry` with the point-source solver.
 - Single-lens modeling has moved to
   [singlens](https://github.com/ShotaMiyazaki94/singlens).
 

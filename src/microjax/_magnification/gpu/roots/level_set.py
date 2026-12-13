@@ -14,7 +14,6 @@ import jax.numpy as jnp
 
 Array = jnp.ndarray
 
-BINARY_FOURIER_DEGREE = 3
 TRIPLE_FOURIER_DEGREE = 4
 
 

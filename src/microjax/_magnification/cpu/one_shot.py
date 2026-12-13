@@ -74,7 +74,8 @@ def _trace_state(
     image_limb = trace.image_limb
     physical_mask = trace.physical_mask
     image_counts = trace.image_counts
-    image_count_changes = jnp.any(image_counts != image_counts[0])
+    fewest, most = jnp.min(image_counts), jnp.max(image_counts)
+    image_count_changes = fewest != most
     residual = trace.residual
     ghost_residuals = jnp.where(~physical_mask, residual, jnp.inf)
     ghost = jnp.min(ghost_residuals)
@@ -102,7 +103,6 @@ def _trace_state(
     tangential_to_radial_motion = tangential_motion / jnp.maximum(radial_motion, motion_floor)
     ghost_ratio = ghost / jnp.maximum(rho, jnp.finfo(rho.dtype).tiny)
     maximum_angular_step = jnp.max(jnp.where(outgoing_edge_active, angular_step, 0.0))
-    fewest, most = jnp.min(image_counts), jnp.max(image_counts)
     minimum_images_only = (fewest == minimum_images) & (most == minimum_images)
     spans_one_extra_pair = (fewest == minimum_images) & (most == minimum_images + 2)
     trace_valid = (

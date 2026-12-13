@@ -9,7 +9,6 @@ from microjax.point_source import (
     lens_eq,
     lens_eq_det_jac,
     _images_point_source,
-    _images_point_source_sequential,
     mag_point_source,
     critical_and_caustic_curves,
 )

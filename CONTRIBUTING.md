@@ -18,9 +18,10 @@ python example/cpu/lightcurve.py
 
 ## Tests and benchmarks
 
-Finite-source code lives in `src/microjax/_magnification/`: `api.py` binds
-the chosen backend, and `cpu/` and `gpu/` contain the numerical implementations.
-Common geometry, coefficients, and multipole selection stay beside `api.py`.
+`src/microjax/lens_geometry.py` defines the mass fractions and coordinate
+shifts used by both point and finite sources. In `src/microjax/_magnification/`,
+`api.py` selects the backend, `coefficients.py` builds the binary quintic,
+and `selection.py` checks where the multipole approximation applies.
 Each backend has a `lightcurve.py` entry point for binary and triple lenses.
 
 Run the tests relevant to the change. For the shared binary/triple CPU

@@ -4,8 +4,8 @@ from typing import NamedTuple
 
 import jax.numpy as jnp
 
-from microjax.lens_geometry import triple_lens_geometry
-from ..geometry import binary_geometry
+from microjax.lens_geometry import binary_geometry, triple_lens_geometry
+
 from ..coefficients import binary_quintic_coefficients
 
 
@@ -41,6 +41,14 @@ def lens_shear(z, lens):
     return jnp.sum(lens.masses / difference**2, axis=-1)
 
 
+def other_lens_deflection(lens):
+    """Deflection at each lens position from all the other masses."""
+    diagonal = jnp.eye(lens.positions.size, dtype=bool)
+    separation = jnp.conj(lens.positions[:, None] - lens.positions[None, :])
+    terms = lens.masses[None, :] / jnp.where(diagonal, 1.0, separation)
+    return jnp.sum(jnp.where(diagonal, 0.0j, terms), axis=-1)
+
+
 def _polynomial_product_ascending(left, right):
     """Multiply tiny polynomials, broadcasting leading axes and unrolling sums."""
     terms = []
@@ -69,11 +77,7 @@ def source_polynomial(w, lens):
     if lens.positions.shape[0] == 2:
         return binary_quintic_coefficients(w, s=lens.s, q=lens.q)
     w = jnp.asarray(w)
-    diagonal = jnp.eye(lens.positions.size, dtype=bool)
-    separation = jnp.conj(lens.positions[:, None] - lens.positions[None, :])
-    background = lens.positions - jnp.sum(
-        jnp.where(diagonal, 0.0j, lens.masses[None, :] / jnp.where(diagonal, 1.0, separation)), axis=-1
-    )
+    background = lens.positions - other_lens_deflection(lens)
     score = jnp.abs(jnp.mean(w) - background) ** 2 / lens.masses
     shifted = lens.positions[jnp.argmin(score)]
     multiply = _polynomial_product_ascending

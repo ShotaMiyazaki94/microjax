@@ -1,15 +1,19 @@
 """Tracked binary/triple image limbs shared by the two CPU charts."""
 
 from __future__ import annotations
+
 from itertools import permutations
 from typing import NamedTuple
+
 import jax
 import jax.numpy as jnp
 import numpy as np
+
+from microjax.lens_geometry import binary_geometry
 from microjax.point_source import lens_eq
 from microjax.poly_solver import poly_roots
-from .lens import lens_map, lens_shear, source_polynomial
-from ..geometry import binary_geometry
+
+from .lens import lens_map, lens_shear, other_lens_deflection, source_polynomial
 
 Array = jnp.ndarray
 _BINARY_ROOT_PERMUTATIONS = np.asarray(tuple(permutations(range(5))), dtype=np.int32)
@@ -47,18 +51,9 @@ class LimbTrace(NamedTuple):
 def _physical_image_mask(images_com: Array, w_com: Array, s: Array, q: Array) -> Array:
     """Keep the three best roots and any additional well-resolved images."""
 
-    a = 0.5 * s
-    secondary_mass = q / (1.0 + q)
-    midpoint_to_com = a * (1.0 - q) / (1.0 + q)
-    residual = jnp.abs(
-        lens_eq(
-            images_com - midpoint_to_com,
-            nlenses=2,
-            a=a,
-            e1=secondary_mass,
-        )
-        - (w_com - midpoint_to_com)
-    )
+    lens = binary_geometry(s, q)
+    mapped = lens_eq(images_com - lens.shifted, a=lens.a, e1=lens.e1)
+    residual = jnp.abs(mapped - (w_com - lens.shifted))
     order = jnp.argsort(residual)
     rank = jnp.zeros_like(order).at[order].set(jnp.arange(order.size))
     residual_scale = jnp.maximum(1.0, jnp.abs(w_com))
@@ -86,9 +81,7 @@ def _polish_binary_images(
     """
 
     real_dtype = images_com.real.dtype
-    a = 0.5 * s
-    secondary_mass = q / (1.0 + q)
-    midpoint_to_com = a * (1.0 - q) / (1.0 + q)
+    a, secondary_mass, midpoint_to_com = binary_geometry(s, q)
     images_midpoint = images_com - midpoint_to_com
     source_midpoint = w_com - midpoint_to_com
     residual_scale = jnp.maximum(1.0, jnp.abs(w_com))
@@ -189,9 +182,7 @@ def polish_images(images, source, lens):
     rank = jnp.zeros_like(order).at[order].set(jnp.arange(images.size))
     eligible = jnp.isfinite(residual) & ((rank < 4) | (residual <= 1.0e-6 * residual_scale))
     # Locally w = z_j - m_j/conj(delta) - deflection_by_other_lenses.
-    diagonal = jnp.eye(lens.positions.size, dtype=bool)
-    separation = jnp.conj(lens.positions[:, None] - lens.positions[None, :])
-    deflection = jnp.sum(jnp.where(diagonal, 0.0j, lens.masses[None, :] / jnp.where(diagonal, 1.0, separation)), axis=1)
+    deflection = other_lens_deflection(lens)
     seeds = lens.positions - lens.masses / jnp.conj(source - lens.positions + deflection)
     finite = jnp.isfinite(seeds)
     seeds = jnp.where(finite, seeds, lens.positions + (2 + 1j))

@@ -7,7 +7,6 @@ import pytest
 from microjax.multipole import mag_hexadecapole
 from microjax.point_source import (
     _images_point_source,
-    _images_point_source_sequential,
     critical_and_caustic_curves,
     lens_eq,
     lens_eq_det_jac,
@@ -28,12 +27,11 @@ def test_binary_far_field_magnification_approx_one():
         lambda n: lens_eq(jnp.asarray(0.7 + 0.3j), nlenses=n),
         lambda n: lens_eq_det_jac(jnp.asarray(0.7 + 0.3j), nlenses=n),
         lambda n: _images_point_source(jnp.asarray(0.7 + 0.3j), nlenses=n),
-        lambda n: _images_point_source_sequential(jnp.asarray([0.7 + 0.3j]), nlenses=n),
         lambda n: critical_and_caustic_curves(npts=8, nlenses=n),
         lambda n: mag_point_source(jnp.asarray(0.7 + 0.3j), nlenses=n),
         lambda n: mag_hexadecapole(jnp.asarray([0.7 + 0.3j]), jnp.asarray([True]), 0.01, nlenses=n),
     ],
-    ids=["lens-equation", "jacobian", "images", "sequential-images", "caustics", "magnification", "multipole"],
+    ids=["lens-equation", "jacobian", "images", "caustics", "magnification", "multipole"],
 )
 def test_unsupported_lens_counts_are_rejected_before_model_parameters(operation, nlenses):
     # The removed single-lens API must not silently fall through to a binary

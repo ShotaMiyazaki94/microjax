@@ -5,9 +5,9 @@ from typing import Callable, Optional, Union
 import jax.numpy as jnp
 from jax import lax
 
-from microjax.lens_geometry import triple_lens_geometry
+from microjax.lens_geometry import binary_geometry, triple_lens_geometry
+
 from ..geometry.limb import calc_source_limb
-from ...geometry import binary_geometry
 from ..geometry.mapping import distance_from_source
 from ..geometry.topology import (
     RADIAL_CAPACITY,
@@ -33,16 +33,16 @@ from ..roots.angular import (
     angular_intervals_triple_roots,
 )
 from ..roots.level_set import binary_level_set, triple_level_set
+from .cartesian import cartesian_limb_dark_from_trace
 from .charts import (
     _owned_angular_intervals,
     _planetary_mixed_topology,
     _triple_compact_mixed_topology,
 )
-from .cartesian import cartesian_limb_dark_from_trace
 from .common import (
+    SEQUENTIAL_RADIAL_CHUNK_SIZE,
     Array,
     BoundaryMagnificationResult,
-    SEQUENTIAL_RADIAL_CHUNK_SIZE,
     integration_dtypes,
     unwrap_boundary_result,
 )
@@ -302,7 +302,6 @@ def mag_radial_profile_boundary(
     relative_tolerance_grid = jnp.asarray(relative_tolerance, dtype=real_dtype)
     output_dtype = jnp.asarray(w_center).real.dtype
     normalization = rho_grid**2 * safe_intensity_flux_grid
-    cell_tolerance = 64.0 * jnp.finfo(real_dtype).eps
     if endpoint_value_bound is None:
         endpoint_intensity = jnp.abs(
             radial_intensity(jnp.asarray(1.0, dtype=real_dtype))
@@ -322,7 +321,6 @@ def mag_radial_profile_boundary(
                 w_center_shifted_grid,
                 rho_grid,
                 shifted_grid,
-                cell_tolerance,
                 a=a_grid,
                 e1=e1_grid,
                 robust_roots=robust_roots,
@@ -337,7 +335,6 @@ def mag_radial_profile_boundary(
                 w_center_shifted_grid,
                 rho_grid,
                 shifted_grid,
-                cell_tolerance,
                 a=a_grid,
                 e1=e1_grid,
                 e2=e2_grid,

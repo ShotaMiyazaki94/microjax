@@ -5,13 +5,15 @@ image support.  It returns ``(image_slot, limb_phase)`` arrays; chart selection,
 topology construction, and area integration belong to higher layers.
 """
 
-import jax.numpy as jnp
-from microjax.point_source import lens_eq, _images_point_source
-from microjax.poly_solver import poly_roots
-from microjax.lens_geometry import triple_lens_geometry
-from ...coefficients import binary_quintic_coefficients
-from ...geometry import binary_geometry
 from typing import Tuple
+
+import jax.numpy as jnp
+
+from microjax.lens_geometry import binary_geometry, triple_lens_geometry
+from microjax.point_source import _images_point_source, lens_eq
+from microjax.poly_solver import poly_roots
+
+from ...coefficients import binary_quintic_coefficients
 
 Array = jnp.ndarray
 _TRIPLE_POLISH_STEPS = 2

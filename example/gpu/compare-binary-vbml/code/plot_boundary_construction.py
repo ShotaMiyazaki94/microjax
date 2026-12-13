@@ -72,7 +72,6 @@ def plot_boundary_construction(
         radial_intervals[:, 1:] - radial_intervals[:, :1]
     ) * interval_fractions[None, :]
     profile_radii = profile_radii_by_interval.reshape(-1)
-    cell_tolerance = 64.0 * jnp.finfo(jnp.float64).eps
     angular = jax.jit(
         jax.vmap(
             lambda radius: angular_intervals_binary_roots(
@@ -82,7 +81,6 @@ def plot_boundary_construction(
                 w_shifted,
                 rho,
                 shifted,
-                cell_tolerance,
                 a=a,
                 e1=e1,
                 robust_roots=False,

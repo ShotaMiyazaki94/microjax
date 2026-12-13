@@ -26,17 +26,20 @@ __all__ = [
 ]
 
 from functools import partial
-from typing import Tuple
 
 import jax
-import numpy as np
 import jax.numpy as jnp
 from jax import jit, lax
+
+from .coeffs import (
+    _poly_coeffs_binary,
+    _poly_coeffs_critical_binary,
+    _poly_coeffs_critical_triple,
+    _poly_coeffs_triple_CM,
+)
+from .lens_geometry import binary_geometry, triple_lens_geometry
 from .poly_solver import poly_roots
 from .utils import match_points
-from .coeffs import _poly_coeffs_binary, _poly_coeffs_critical_binary
-from .coeffs import _poly_coeffs_critical_triple, _poly_coeffs_triple_CM
-from .lens_geometry import triple_lens_geometry
 
 
 def _validate_nlenses(nlenses: int) -> None:
@@ -55,30 +58,21 @@ def lens_eq(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
     The result has the same shape as ``z``.
     """
     _validate_nlenses(nlenses)
+    a, e1 = params["a"], params["e1"]
     zbar = jnp.conjugate(z)
-
     if nlenses == 2:
-        a, e1 = params["a"], params["e1"]
         return z - e1 / (zbar - a) - (1.0 - e1) / (zbar + a)
 
-    if nlenses == 3:
-        a, r3, psi, e1, e2 = (
-            params["a"],
-            params["r3"],
-            params["psi"],
-            params["e1"],
-            params["e2"],
-        )
-        r3_complex = r3 * jnp.exp(1j * psi)
-        return (
-            z
-            - e1 / (zbar - a)
-            - e2 / (zbar + a)
-            - (1.0 - e1 - e2) / (zbar - jnp.conjugate(r3_complex))
-        )
+    e2 = params["e2"]
+    r3 = params["r3"] * jnp.exp(1j * params["psi"])
+    return (
+        z
+        - e1 / (zbar - a)
+        - e2 / (zbar + a)
+        - (1.0 - e1 - e2) / (zbar - jnp.conjugate(r3))
+    )
 
-    raise ValueError("`nlenses` must be 2 or 3.")
-    
+
 @partial(jit, static_argnames=("nlenses",))
 def lens_eq_det_jac(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
     """Return the signed Jacobian determinant of :func:`lens_eq` at ``z``.
@@ -88,35 +82,34 @@ def lens_eq_det_jac(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
     point-source magnification.
     """
     _validate_nlenses(nlenses)
+    a, e1 = params["a"], params["e1"]
     zbar = jnp.conjugate(z)
-
     if nlenses == 2:
-        a, e1 = params["a"], params["e1"]
-        return 1.0 - jnp.abs(
-            e1 / (zbar - a) ** 2 + (1.0 - e1) / (zbar + a) ** 2
-        ) ** 2
-
-    if nlenses == 3:
-        a, r3, psi, e1, e2 = (
-            params["a"],
-            params["r3"],
-            params["psi"],
-            params["e1"],
-            params["e2"],
+        shear = e1 / (zbar - a) ** 2 + (1.0 - e1) / (zbar + a) ** 2
+    else:
+        e2 = params["e2"]
+        r3 = params["r3"] * jnp.exp(1j * params["psi"])
+        shear = (
+            e1 / (zbar - a) ** 2
+            + e2 / (zbar + a) ** 2
+            + (1.0 - e1 - e2) / (zbar - jnp.conjugate(r3)) ** 2
         )
-        r3_complex = r3 * jnp.exp(1j * psi)
-        return (
-            1.0
-            - jnp.abs(
-                e1 / (zbar - a) ** 2
-                + e2 / (zbar + a) ** 2
-                + (1.0 - e1 - e2) / (zbar - jnp.conjugate(r3_complex)) ** 2
-            )
-            ** 2
-        )
+    return 1.0 - jnp.abs(shear) ** 2
 
-    raise ValueError("`nlenses` must be 2 or 3.")
-    
+
+def _midpoint_parameters(nlenses, params):
+    """Convert public parameters to the geometry and arguments used by lens_eq."""
+    _validate_nlenses(nlenses)
+    s, q = params["s"], params["q"]
+    if nlenses == 2:
+        lens = binary_geometry(s, q)
+        return lens, dict(a=lens.a, e1=lens.e1)
+
+    r3, psi = params["r3"], params["psi"]
+    lens = triple_lens_geometry(s, q, params["q3"], r3, psi)
+    return lens, dict(a=lens.a, e1=lens.e1, e2=lens.e2, r3=r3, psi=psi)
+
+
 @partial(jit, static_argnames=("npts", "nlenses"))
 def critical_and_caustic_curves(
     npts: int = 200,
@@ -130,201 +123,50 @@ def critical_and_caustic_curves(
     and 2 as the origin. Each point on an image-plane critical curve maps
     to the corresponding point on its source-plane caustic.
     """
-    _validate_nlenses(nlenses)
-    phi = jnp.linspace(-np.pi, np.pi, npts)
-
-    def apply_match_points(carry, z):
-        idcs = match_points(carry, z)
-        return z[idcs], z[idcs]
-
+    lens, midpoint = _midpoint_parameters(nlenses, params)
+    phi = jnp.linspace(-jnp.pi, jnp.pi, npts)
     if nlenses == 2:
-        s, q = params["s"], params["q"]
-        a = 0.5 * s
-        e1 = q / (1.0 + q)
-        _params = {"a": a, "e1": e1}
-        shifted = a * (1.0 - q) / (1.0 + q)
-        coeffs = jnp.moveaxis(_poly_coeffs_critical_binary(phi, a, e1), 0, -1)
-
-    elif nlenses == 3:
-        s, q, q3, r3, psi = (
-            params["s"],
-            params["q"],
-            params["q3"],
-            params["r3"],
-            params["psi"],
-        )
-        geometry = triple_lens_geometry(s, q, q3, r3, psi)
-        a, e1, e2 = geometry.a, geometry.e1, geometry.e2
-        shifted = geometry.shifted
-        _params = {
-            **params,
-            "a": a,
-            "e1": e1,
-            "e2": e2,
-            "r3": r3,
-            "psi": psi,
-        }
-        coeffs = jnp.moveaxis(
-            _poly_coeffs_critical_triple(
-                phi, a, geometry.r3_complex, e1, e2
-            ),
-            0,
-            -1,
-        )
-
+        coeffs = _poly_coeffs_critical_binary(phi, lens.a, lens.e1)
     else:
-        raise ValueError("`nlenses` must be 2 or 3.")
+        coeffs = _poly_coeffs_critical_triple(phi, lens.a, lens.r3_complex, lens.e1, lens.e2)
 
-    # Compute roots along the sampling circle
-    z_cr = poly_roots(coeffs)
-    # Permute roots so that they form contiguous curves
-    init = z_cr[0, :]
-    _, z_cr = lax.scan(apply_match_points, init, z_cr)
-    z_cr = z_cr.T
-    # Caustics are critical curves mapped by the lens equation
-    z_ca = lens_eq(z_cr, nlenses=nlenses, **_params)
+    # Track each branch by matching roots at consecutive angles.
+    def match_branches(previous, current):
+        matched = current[match_points(previous, current)]
+        return matched, matched
 
-    # Shift from the first-two-lens midpoint to the public binary-COM frame.
-    z_cr, z_ca = z_cr + shifted, z_ca + shifted
+    roots = poly_roots(coeffs)
+    _, curves = lax.scan(match_branches, roots[0], roots)
+    critical = curves.T
+    caustics = lens_eq(critical, nlenses=nlenses, **midpoint)
+    return critical + lens.shifted, caustics + lens.shifted
 
-    return z_cr, z_ca
 
-@partial(jit, static_argnames=("nlenses", "custom_init"))
-def _images_point_source(
-    w: jax.Array,
-    nlenses: int = 2,
-    custom_init: bool = False,
-    z_init: jax.Array | None = None,
-    **params,
-):
-    """Solve for image positions for a point source.
+@partial(jit, static_argnames=("nlenses",))
+def _images_point_source(w: jax.Array, nlenses: int = 2, **params):
+    """Return candidate images and a mask of physical roots in the midpoint frame.
 
-    Parameters
-    ----------
-    w : jax.Array
-        Complex scalar or array of source-plane coordinate(s). Broadcasting
-        over arrays is supported.
-    nlenses : int, optional
-        Number of point-mass lenses (2 or 3). Defaults to 2.
-    custom_init : bool, optional
-        When ``True``, reuse ``z_init`` as the initial guess for the root
-        solver. Defaults to ``False``.
-    z_init : jax.Array or None, optional
-        Complex initial guesses with shape matching the trailing dimension of
-        the polynomial degree. Required when ``custom_init`` is ``True``.
-    **params
-        Lens parameters expressed in the mid-point coordinate frame:
-
-        - ``nlenses = 2``: ``a`` (half-separation) and ``e1`` (mass fraction at
-          ``+a``) as in :func:`lens_eq`.
-        - ``nlenses = 3``: ``a``, ``r3``, ``psi``, ``e1`` and ``e2`` as in
-          :func:`lens_eq`.
-
-    Returns
-    -------
-    z : jax.Array
-        Image locations with shape ``(N_images, ...)`` where ``...`` matches
-        ``w``. ``N_images`` is 5 or 10 for binary or triple lens systems.
-    z_mask : jax.Array
-        Boolean mask with the same shape as ``z`` indicating which roots
-        satisfy the tolerance criteria.
-
-    Notes
-    -----
-    - For triple lenses the polynomial is constructed in center-of-mass
-      coordinates using :func:`_poly_coeffs_triple_CM`; the resulting images are
-      shifted back before being returned.
-    - The mask threshold is ``1e-6`` (``1e-3`` for the triple branch); masked
-      roots should be treated as non-physical solutions.
+    The first axis enumerates the five binary or ten triple polynomial roots.
+    Check each candidate against the original lens equation after restoring
+    the midpoint origin for the triple.
     """
     _validate_nlenses(nlenses)
+    a, e1 = params["a"], params["e1"]
     if nlenses == 2:
-        a, e1 = params["a"], params["e1"]
-        coeffs = _poly_coeffs_binary(w, a, e1)
-    
-    elif nlenses == 3:
-        a, r3, psi, e1, e2 = params["a"], params["r3"], params["psi"], params["e1"], params["e2"]
-        r3_complex = r3 * jnp.exp(1j * psi)
-        coeffs, shift_cm = _poly_coeffs_triple_CM(w, a, r3_complex, e1, e2)
-        #coeffs = _poly_coeffs_triple(w, a, r3_complex, e1, e2)
-        z = poly_roots(coeffs)
-        z += shift_cm
-        z = jnp.moveaxis(z, -1, 0)
-        lens_eq_eval = lens_eq(z, nlenses=3, **params) - w
-        z_mask = jnp.abs(lens_eq_eval) < 1e-3
-        return z, z_mask 
+        z = poly_roots(_poly_coeffs_binary(w, a, e1))
+        tolerance = 1e-6
+    else:
+        r3 = params["r3"] * jnp.exp(1j * params["psi"])
+        coeffs, shift_cm = _poly_coeffs_triple_CM(w, a, r3, e1, params["e2"])
+        z = poly_roots(coeffs) + shift_cm
+        tolerance = 1e-3
 
-    else:
-        raise ValueError("`nlenses` must be 2 or 3.")
-    
-    if custom_init:
-        z = poly_roots(coeffs, custom_init=True, roots_init=z_init)
-    else:
-        z = poly_roots(coeffs)
-    
     z = jnp.moveaxis(z, -1, 0)
-    # Evaluate the lens equation at the roots
-    lens_eq_eval = lens_eq(z, nlenses=nlenses, **params) - w
-    # Mask out roots which don't satisfy the lens equation
-    z_mask = jnp.abs(lens_eq_eval) < 1e-6
-    
-    return z, z_mask 
+    residual = lens_eq(z, nlenses=nlenses, **params) - w
+    return z, jnp.abs(residual) < tolerance
 
-@partial(jit, static_argnames=("nlenses"))
-def _images_point_source_sequential(w, nlenses=2, **params):
-    """Sequentially track images along a 1D source trajectory.
 
-    Parameters
-    ----------
-    w : jax.Array
-        One-dimensional complex array of source positions. The solver computes
-        images for ``w[0]`` and reuses each solution as the initial guess for
-        the following element, promoting branch continuity.
-    nlenses : int, optional
-        Number of lenses (2 or 3). Defaults to 2.
-    **params
-        Additional keyword arguments forwarded to
-        :func:`_images_point_source`.
-
-    Returns
-    -------
-    z : jax.Array
-        Complex array of shape ``(N_images, w.size)`` storing the tracked image
-        positions.
-    z_mask : jax.Array
-        Boolean array with the same shape as ``z`` storing the validity mask.
-
-    Notes
-    -----
-    This helper is primarily intended for visualising image tracks along a
-    trajectory rather than as a general batched solver.
-    """
-    _validate_nlenses(nlenses)
-
-    def fn(w, z_init=None, custom_init=False):
-        if custom_init:
-            z, z_mask = _images_point_source(w, nlenses=nlenses, custom_init=True, 
-                                             z_init=z_init,**params)
-        else:
-            z, z_mask = _images_point_source(w, nlenses=nlenses, **params)
-        return z, z_mask
-
-    z_first, z_mask_first = fn(w[0])
-    
-    def body_fn(z_prev, w):
-        z, z_mask = fn(w, z_init=z_prev, custom_init=True)
-        return z, (z, z_mask)
-
-    _, xs = lax.scan(body_fn, z_first, w[1:])
-    z, z_mask = xs
-
-    # Append to the initial point
-    z = jnp.concatenate([z_first[None, :], z])
-    z_mask = jnp.concatenate([z_mask_first[None, :], z_mask])
-
-    return z.T, z_mask.T 
-
-@partial(jit, static_argnames=("nlenses"))
+@partial(jit, static_argnames=("nlenses",))
 def mag_point_source(w, nlenses=2, **params):
     """Sum the absolute magnifications of all point-source images.
 
@@ -337,36 +179,7 @@ def mag_point_source(w, nlenses=2, **params):
     The third lens lies at distance ``r3`` and angle ``psi`` (radians) from
     the binary midpoint.
     """
-    _validate_nlenses(nlenses)
-    if nlenses == 2:
-        s, q = params["s"], params["q"]
-        a = 0.5 * s
-        e1 = q / (1.0 + q)
-        _params = {**params, "a": a, "e1": e1}
-        x_cm = a * (1.0 - q) / (1.0 + q)
-        w -= x_cm
-    elif nlenses == 3:
-        s, q, q3, r3, psi = (
-            params["s"],
-            params["q"],
-            params["q3"],
-            params["r3"],
-            params["psi"],
-        )
-        geometry = triple_lens_geometry(s, q, q3, r3, psi)
-        _params = {
-            **params,
-            "a": geometry.a,
-            "e1": geometry.e1,
-            "e2": geometry.e2,
-            "r3": r3,
-            "psi": psi,
-        }
-        w -= geometry.shifted
-    else:
-        raise ValueError("`nlenses` must be 2 or 3.")
-
-    z, z_mask = _images_point_source(w, nlenses=nlenses, **_params)
-    det = lens_eq_det_jac(z, nlenses=nlenses, **_params)
-    mag = (1.0 / jnp.abs(det)) * z_mask
-    return mag.sum(axis=0).reshape(w.shape)
+    lens, midpoint = _midpoint_parameters(nlenses, params)
+    z, mask = _images_point_source(w - lens.shifted, nlenses=nlenses, **midpoint)
+    det = lens_eq_det_jac(z, nlenses=nlenses, **midpoint)
+    return (1.0 / jnp.abs(det) * mask).sum(axis=0)
