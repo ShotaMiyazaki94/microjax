@@ -1,8 +1,8 @@
-"""Binary-lens magnification and forward Jacobian on GPU.
+"""Benchmark binary-lens magnification and its forward Jacobian on GPU.
 
-The linear limb-darkening coefficient is held fixed (default: u1=0.5).
-Use --u1 0 for a uniform source. Timings separate JIT compilation from
-subsequent evaluations.
+Differentiate seven event parameters at fixed linear limb darkening
+(u1 = 0.5 by default). Use --u1 0 for a uniform source. The first call
+includes JIT compilation and is timed separately.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ def make_model(*, u1: float = 0.5, n_limb: int):
     lightcurve = make_binary_lightcurve(backend="gpu", config=BinaryMagConfig(n_limb=n_limb))
 
     def get_magnification(params: jax.Array, times: jax.Array) -> jax.Array:
+        """Hold the brightness profile fixed while differentiating the seven event parameters."""
         return lightcurve(params, times, u1=u1)
 
     return get_magnification
@@ -171,6 +172,7 @@ def save_benchmark_plot(
     plt.close(fig)
 
 def parse_args():
+    """Read the source profile, sampling, timing and output options."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--quick",
@@ -200,6 +202,7 @@ def resolved_config(args) -> dict[str, int]:
 
 
 def main():
+    """Time the light curve and its Jacobian, then save both with the timings."""
     args = parse_args()
     config = resolved_config(args)
     if not 0.0 <= args.u1 <= 1.0:

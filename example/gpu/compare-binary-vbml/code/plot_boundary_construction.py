@@ -1,4 +1,8 @@
-"""Plot the boundary-root ICRS geometry for one binary-source position."""
+"""Show how image arcs on concentric rings trace a binary-lens image.
+
+At the epoch of maximum relative error, plot the arcs in the image plane
+and their total angular extent as a function of radius.
+"""
 
 from __future__ import annotations
 
@@ -35,7 +39,10 @@ def plot_boundary_construction(
     limb_darkening: float,
     output_path: Path,
 ) -> dict:
-    """Save image-plane boundary geometry at one light-curve sample."""
+    """Plot the image arcs for a source centred at ``w_center`` with radius ``rho``.
+
+    Return the sample metadata and save it as JSON beside the figure.
+    """
 
     output_path = Path(output_path)
     a = 0.5 * s

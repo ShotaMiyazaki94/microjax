@@ -1,3 +1,5 @@
+"""Check brightness integrals and gradients on active and padded angular intervals."""
+
 import jax
 import jax.numpy as jnp
 import numpy as np

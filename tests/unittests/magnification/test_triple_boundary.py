@@ -1,3 +1,5 @@
+"""Test triple-lens image integration and the treatment of moving edges in derivatives."""
+
 import jax
 import jax.numpy as jnp
 import numpy as np

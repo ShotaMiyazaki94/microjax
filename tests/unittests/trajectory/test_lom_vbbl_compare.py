@@ -1,3 +1,5 @@
+"""Compare circular and Keplerian binary light curves with VBBinaryLensing."""
+
 import numpy as np
 import jax.numpy as jnp
 import pytest
@@ -10,6 +12,7 @@ from microjax.trajectory.lom import elliptic_orbital_motion_3d
 
 @pytest.fixture(scope="module")
 def vbbl():
+    """Set the reference solver's magnification tolerance for the orbital comparisons."""
     import VBBinaryLensing as vb
 
     solver = vb.VBBinaryLensing()

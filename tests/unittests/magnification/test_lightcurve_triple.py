@@ -1,3 +1,5 @@
+"""Check triple-lens GPU batching, image-local coordinates and magnification derivatives."""
+
 import jax
 import jax.numpy as jnp
 import numpy as np

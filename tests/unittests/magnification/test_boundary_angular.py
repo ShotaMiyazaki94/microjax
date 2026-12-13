@@ -1,3 +1,9 @@
+"""Check binary image boundaries, ring intersections and the resulting flux.
+
+The tests compare angular intervals with direct lens mapping and exercise
+caustic crossings where a narrow component can be missed.
+"""
+
 import json
 from dataclasses import fields
 from pathlib import Path
@@ -43,10 +49,12 @@ _FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "magnification
 
 
 def _load_fixture(name):
+    """Read a saved magnification regression case from the shared fixture directory."""
     return json.loads((_FIXTURE_DIR / name).read_text(encoding="utf-8"))
 
 
 def _binary_setup():
+    """Return one binary event with source coordinates in both public and midpoint frames."""
     s = 1.0
     q = 1e-2
     a = 0.5 * s
@@ -58,6 +66,7 @@ def _binary_setup():
 
 
 def _topology_stress_setup():
+    """Return a disk enclosing a caustic and its reference magnification."""
     q = 1e-2
     s = 1.6
     rho = 1e-2
@@ -69,6 +78,7 @@ def _topology_stress_setup():
 
 
 def _transient_pair_setup():
+    """Return an equal-mass binary for which an extra image pair appears along the limb."""
     q = 1.0
     s = 1.6
     rho = 1e-2

@@ -1,3 +1,5 @@
+"""Check the far-field limit and reject unsupported lens counts at the API boundary."""
+
 import importlib
 
 import jax.numpy as jnp

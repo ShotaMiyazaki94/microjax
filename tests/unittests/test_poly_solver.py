@@ -1,3 +1,5 @@
+"""Check polynomial roots and implicit derivatives for the general and fixed-step solvers."""
+
 import jax
 import jax.numpy as jnp
 import numpy as np

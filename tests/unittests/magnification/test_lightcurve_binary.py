@@ -1,3 +1,5 @@
+"""Check binary GPU light curves, including source batching and small planetary images."""
+
 import jax
 import numpy as np
 import jax.numpy as jnp
@@ -21,6 +23,7 @@ from microjax.point_source import _images_point_source
 
 
 def make_trajectory(u0, tE, t0, alpha, n=100, span=3.0):
+    """Sample a straight track over ``span`` Einstein times on each side of ``t0``."""
     t = t0 + jnp.linspace(-span * tE, span * tE, n)
     tau = (t - t0) / tE
     y1 = -u0 * jnp.sin(alpha) + tau * jnp.cos(alpha)
@@ -76,6 +79,7 @@ def test_full_point_compaction_pads_with_the_first_rejected_point():
 
 
 def _uniform_single_pass(point, rho, s, q, use_local_chart):
+    """Evaluate the same disk with or without coordinates local to the planetary image."""
     return mag_uniform_boundary(
         point,
         rho,

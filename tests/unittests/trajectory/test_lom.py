@@ -1,3 +1,5 @@
+"""Check orbital separation, rotation and source positions in the moving lens frame."""
+
 import numpy as np
 import jax.numpy as jnp
 

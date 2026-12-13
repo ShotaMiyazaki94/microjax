@@ -1,3 +1,5 @@
+"""Check that point matching gives a permutation even when distances tie."""
+
 import jax
 import jax.numpy as jnp
 import numpy as np

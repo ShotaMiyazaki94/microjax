@@ -1,3 +1,5 @@
+"""Check weighted flux fits for shared, individual and omitted measurement errors."""
+
 import jax
 import jax.numpy as jnp
 import numpy as np

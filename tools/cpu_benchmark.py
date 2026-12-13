@@ -1,4 +1,9 @@
-"""Small LD-only CPU benchmark with frozen value references and Jacobian timing."""
+"""Time binary and triple CPU magnifications and forward Jacobians.
+
+The bundled cases use linear limb darkening with u1 = 0.5. The JSON report
+compares magnifications with saved references and checks each Jacobian for
+finite entries. All timings exclude the first call.
+"""
 
 from __future__ import annotations
 
@@ -23,6 +28,7 @@ from microjax import make_mag_binary, make_mag_triple
 
 
 def timed(function, arguments, repeats):
+    """Return the last result and the median synchronised time per call in milliseconds."""
     # The first invocation compiles; only synchronized warm calls are timed.
     value = jax.block_until_ready(function(*arguments))
     samples = []
@@ -34,6 +40,7 @@ def timed(function, arguments, repeats):
 
 
 def record_values(report, name, function, arguments, reference, repeats):
+    """Record the time for the whole batch and its largest absolute relative error."""
     values, milliseconds = timed(function, arguments, repeats)
     if not np.isfinite(values).all():
         raise RuntimeError(f"Nonfinite {name} values")
@@ -47,6 +54,10 @@ def record_values(report, name, function, arguments, reference, repeats):
 
 
 def record_jacobian(report, name, model, arguments, repeats):
+    """Time the compiled forward Jacobian with respect to the first model argument.
+
+    Fail on nonfinite derivatives. The report contains no derivative accuracy estimate.
+    """
     # Independent AD accuracy belongs to the focused tests, not this timer.
     forward, milliseconds = timed(jax.jit(jax.jacfwd(model)), arguments, repeats)
     if not np.isfinite(forward).all():
@@ -56,6 +67,7 @@ def record_jacobian(report, name, model, arguments, repeats):
 
 
 def main():
+    """Write the selected cases to JSON and fail if a relative error exceeds ``1e-3``."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=5)
@@ -102,6 +114,7 @@ def main():
             )
 
             def binary_model(p):
+                """Evaluate a single source for parameters ``(x, y, rho, s, q)``."""
                 return mag_binary(jnp.asarray([p[0] + 1j * p[1]]), p[2], s=p[3], q=p[4], u1=0.5)[0]
 
             record_jacobian(report, "forward_jacobian", binary_model, (point,), args.repeats)
@@ -129,6 +142,7 @@ def main():
             reference = references["forward_jacobian"]
 
             def triple_model(p, time):
+                """Evaluate ten event and lens parameters at a fixed observation time."""
                 t0, t_e, u0, q, s, alpha, rho, q3, r3, psi = p
                 tau = (time - t0) / t_e
                 source = (-u0 * jnp.sin(alpha) + tau * jnp.cos(alpha)) + 1j * (

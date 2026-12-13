@@ -1,4 +1,8 @@
-"""Binary/triple CPU counterparts of the GPU limb-darkened Jacobian examples."""
+"""Compute a limb-darkened binary or triple light curve and its Jacobian on CPU.
+
+The event and sampling times match the corresponding GPU example. Each row
+of the Jacobian gives the magnification derivatives at one observation time.
+"""
 
 import argparse
 from pathlib import Path
@@ -23,6 +27,7 @@ PARAMETER_LABELS = (r"t_0", r"t_E", r"u_0", "q", "s", r"\alpha", r"\rho", r"q_3"
 
 
 def trajectory(params, times):
+    """Return complex source positions relative to the first two lenses' centre of mass."""
     t0, t_e, u0, _, _, alpha, _ = params[:7]
     tau = (times - t0) / t_e
     return (-u0 * jnp.sin(alpha) + tau * jnp.cos(alpha)) + 1j * (u0 * jnp.cos(alpha) + tau * jnp.sin(alpha))
@@ -82,6 +87,7 @@ def save_plot(output, times, values, jacobian, params, *, u1=0.5):
 
 
 def main():
+    """Save the magnification, forward Jacobian and figure for the selected lens."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lens", choices=("binary", "triple"), default="binary")
     triple = parser.parse_args().lens == "triple"
@@ -100,6 +106,7 @@ def main():
         magnification = make_lightcurve(backend="cpu")
 
         def light_curve(p, times):
+            """Return the curve as auxiliary output so the Jacobian evaluation also supplies the flux ratio."""
             values = magnification(p, times, u1=u1)
             # Keep the value as auxiliary data to obtain A and its Jacobian together.
             return values, values

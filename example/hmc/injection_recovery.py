@@ -1,4 +1,8 @@
-"""Generate a binary-lens event and recover its parameters with NumPyro NUTS."""
+"""Generate a binary-lens event and recover its parameters with NumPyro NUTS.
+
+Sample seven event parameters while integrating out the source and blend
+fluxes. Draw those fluxes conditionally to reconstruct posterior light curves.
+"""
 
 from functools import partial
 from importlib.metadata import version
@@ -72,6 +76,7 @@ def make_parallel_magnification(lightcurve):
 
     @jax.jit
     def evaluate(parameters, times):
+        """Distribute interleaved epochs across CPUs and restore the original time order."""
         padded = jnp.pad(times, (0, (-times.size) % CPU_WORKERS), mode="edge")
         # Interleave times so the short, expensive feature is shared by all CPUs.
         blocks = padded.reshape(-1, CPU_WORKERS).T
@@ -81,7 +86,11 @@ def make_parallel_magnification(lightcurve):
 
 
 def flux_terms(magnification, flux, error):
-    """Analytic Gaussian marginal likelihood and conditional flux posterior."""
+    """Integrate out source and blend fluxes under Gaussian priors.
+
+    Return standardised residuals, the marginal negative log likelihood
+    and the conditional mean and covariance of the two fluxes.
+    """
     # Import after main configures the CPU devices.
     from microjax.likelihood import nll_ulens
 
@@ -97,6 +106,7 @@ def flux_terms(magnification, flux, error):
 
 
 def model(times, flux, error, *, forward_model, to_logit):
+    """Define the event posterior in coordinates whitened by the local fit."""
     # logit(Uniform(0, 1)) is Logistic(0, 1). Transform this same prior into
     # whitened coordinates, including the affine Jacobian automatically.
     prior = dist.TransformedDistribution(dist.Logistic(0.0, 1.0).expand((len(NAMES),)).to_event(1), to_logit.inv)
@@ -117,6 +127,7 @@ def initialize_hmc(initial, times, flux, error, *, forward_model, maxiter):
         raise ValueError("INITIAL must lie strictly inside PRIOR_BOUNDS.")
 
     def fit_terms(z):
+        """Append the marginal negative log likelihood to the residual vector."""
         parameters = physical_parameters(jax.nn.sigmoid(z))
         magnification = forward_model(parameters, times)
         residual, nll, _, _ = flux_terms(magnification, flux, error)
@@ -127,6 +138,7 @@ def initialize_hmc(initial, times, flux, error, *, forward_model, maxiter):
     terms_jacobian = jax.jit(jax.jacfwd(fit_terms, has_aux=True))
 
     def objective(z):
+        """Return the negative log posterior and its gradient in logit coordinates."""
         jacobian, terms = map(np.asarray, terms_jacobian(jnp.asarray(z)))
         # Fit in z = logit(unit). Include the transform's Jacobian:
         # -log p(z) = softplus(z) + softplus(-z), for a uniform physical/log prior.
@@ -159,6 +171,7 @@ def initialize_hmc(initial, times, flux, error, *, forward_model, maxiter):
 
 
 def finite_float(value):
+    """Convert a scalar to a JSON number or use null for non-finite values."""
     value = float(value)
     return value if np.isfinite(value) else None
 
@@ -201,6 +214,7 @@ def save_model_curves(output, forward_model):
 
 
 def main():
+    """Replace the example outputs with a new simulation, fit and NUTS run."""
     # Configure CPU devices before importing microJAX, which creates JAX arrays.
     numpyro.set_platform("cpu")
     numpyro.set_host_device_count(CPU_WORKERS)

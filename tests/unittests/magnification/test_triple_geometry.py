@@ -1,3 +1,5 @@
+"""Check the triple-lens coordinate shifts used by limb tracing and multipole sums."""
+
 import jax.numpy as jnp
 import numpy as np
 

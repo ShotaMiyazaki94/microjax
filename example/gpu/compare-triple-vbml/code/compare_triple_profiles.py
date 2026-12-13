@@ -1,4 +1,8 @@
-"""Compare uniform and limb-darkened GPU ICRS on one triple-lens track."""
+"""Compare triple-lens GPU magnifications against VBMicrolensing.
+
+Use the same trajectory for uniform and limb-darkened sources. For each
+profile, measure runtimes and locate the largest relative discrepancy.
+"""
 
 from __future__ import annotations
 
@@ -30,6 +34,7 @@ OUTPUT_DIRECTORY = Path(__file__).resolve().parent.parent / "outputs"
 
 
 class ProfileResult(NamedTuple):
+    """Paired light curves, relative errors and timings for one source profile."""
     name: str
     u1: float
     vbml: np.ndarray
@@ -42,6 +47,7 @@ class ProfileResult(NamedTuple):
 
 
 def parse_args() -> argparse.Namespace:
+    """Read the two accuracy targets, sampling and output options."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--accuracy",
@@ -133,11 +139,13 @@ def evaluate_vbmicrolensing(
     if u1 == 0.0:
 
         def evaluate(position):
+            """Integrate a uniform disk at one complex source position."""
             return solver.MultiMag2(float(position.real), float(position.imag), rho)
 
     else:
 
         def evaluate(position):
+            """Integrate the limb-darkened disk at one complex source position."""
             return solver.MultiMagDark(
                 float(position.real),
                 float(position.imag),
@@ -149,6 +157,7 @@ def evaluate_vbmicrolensing(
 
 
 def median_runtime(function, *, repeats: int) -> tuple[object, float]:
+    """Return the last result and median wall time in seconds after synchronisation."""
     samples = []
     result = None
     for _ in range(repeats):
@@ -166,10 +175,12 @@ def evaluate_profile(
     params: dict[str, float],
     args: argparse.Namespace,
 ) -> ProfileResult:
+    """Time one profile and compare magnifications where both solvers are finite."""
     jax_positions = jnp.asarray(positions)
     mag_triple = make_mag_triple(backend="gpu", config=TripleMagConfig(n_limb=args.n_limb))
 
     def evaluate_gpu():
+        """Evaluate the triple-lens trajectory as a single GPU batch."""
         return mag_triple(
             jax_positions,
             params["rho"],
@@ -199,6 +210,7 @@ def evaluate_profile(
     )
 
     def evaluate_reference():
+        """Use the same source positions and brightness profile for the reference run."""
         return evaluate_vbmicrolensing(
             solver,
             positions,
@@ -231,6 +243,7 @@ def evaluate_profile(
 
 
 def profile_summary(result: ProfileResult, args: argparse.Namespace) -> dict:
+    """Report timings and residual statistics for finite pairs."""
     errors = result.relative_error[result.finite]
     summary = {
         "u1": result.u1,
@@ -278,6 +291,7 @@ def profile_summary(result: ProfileResult, args: argparse.Namespace) -> dict:
 
 
 def add_geometry_inset(axis, positions: np.ndarray, params: dict[str, float]) -> None:
+    """Overlay the source track, sampled source discs, lenses and caustics."""
     _, caustics = critical_and_caustic_curves(
         nlenses=3,
         npts=500,
@@ -323,6 +337,7 @@ def add_geometry_inset(axis, positions: np.ndarray, params: dict[str, float]) ->
 def plot_residual(
     axis, times: np.ndarray, result: ProfileResult, args: argparse.Namespace
 ) -> None:
+    """Plot relative errors on a log scale with the target tolerance."""
     floor = np.finfo(float).tiny
     axis.plot(times, np.maximum(result.relative_error, floor), lw=1.15)
     if np.any(~result.finite):
@@ -349,6 +364,7 @@ def plot_comparison(
     params: dict[str, float],
     args: argparse.Namespace,
 ) -> Path:
+    """Save both light curves and their residual panels and return the figure path."""
     figure = plt.figure(figsize=(10.5, 8.0))
     grid = figure.add_gridspec(3, 1, height_ratios=(3.7, 1.0, 1.0), hspace=0.07)
     light_curve = figure.add_subplot(grid[0, 0])
@@ -407,6 +423,7 @@ def write_maximum_residual_diagnostic(
     params: dict[str, float],
     args: argparse.Namespace,
 ) -> Path:
+    """Plot the image arcs at the largest relative error among finite pairs."""
     candidates = np.flatnonzero(result.finite)
     index = int(candidates[np.argmax(result.relative_error[candidates])])
     suffix = "uniform" if result.u1 == 0.0 else "limb_dark"
@@ -431,6 +448,7 @@ def write_maximum_residual_diagnostic(
 
 
 def main() -> None:
+    """Benchmark both profiles and flag finite residuals above the target."""
     args = parse_args()
     if args.quick:
         args.points = 24

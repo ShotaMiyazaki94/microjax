@@ -1,3 +1,5 @@
+"""Verify physical images, Jacobian sums and critical curves in both lens frames."""
+
 import numpy as np
 import jax
 import jax.numpy as jnp

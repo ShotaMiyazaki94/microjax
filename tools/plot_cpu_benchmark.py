@@ -1,4 +1,9 @@
-"""LD benchmark estimates with stratified configuration-bootstrap uncertainty."""
+"""Plot CPU accuracy and relative speed from a completed benchmark grid.
+
+Accuracy uses all selected positions with valid references. Speed compares
+matched timings where both solvers meet the error target. Intervals show
+how the estimates vary under stratified resampling of lens configurations.
+"""
 
 from __future__ import annotations
 
@@ -28,6 +33,7 @@ ACCURACY_QUANTILE = 0.99
 
 
 def style():
+    """Apply common plot settings and retain editable text in SVG figures."""
     plt.rcParams.update(
         {
             "font.family": "DejaVu Sans",
@@ -55,6 +61,12 @@ def style():
 
 
 def load_data(directory):
+    """Read a complete run and return accuracy points, timing pairs and metadata.
+
+    Keep at most one matched timing per configuration. The speed ratio
+    is ``t_VBM / t_microJAX``, so values above one favour microJAX.
+    The returned metadata records exclusions for each comparison.
+    """
     metadata = json.loads((directory / "metadata.json").read_text())
     if metadata["state"] != "complete":
         raise ValueError("Benchmark is incomplete; do not present a partial run as full coverage")
@@ -96,6 +108,11 @@ def load_data(directory):
 
 
 def stat(data, key, selected=None, *, quantile=0.5, log=False):
+    """Estimate a quantile in selected rows while resampling the full input.
+
+    Intervals require at least 15 configurations and, for relative error,
+    at least 50 points. Log-space quantiles return to the original units.
+    """
     if selected is None:
         selected = np.ones(len(data[key]), dtype=bool)
     return estimate(
@@ -114,12 +131,18 @@ def stat(data, key, selected=None, *, quantile=0.5, log=False):
 
 
 def in_bin(values, edges, index):
+    """Select a left-closed bin, including the upper edge of the last bin."""
     return (values >= edges[index]) & (
         (values <= edges[index + 1]) if index == len(edges) - 2 else (values < edges[index + 1])
     )
 
 
 def statistics(points, groups, metadata):
+    """Tabulate median speed ratios and 99th-percentile errors in two-dimensional bins.
+
+    Return bin edges and one record per region and metric, with original
+    grid coverage alongside measured counts and resampling intervals.
+    """
     edges = {key: np.asarray(metadata["sampling"][key + "_edges"]) for key in ("q", "rho")}
     edges["reference"] = np.asarray(metadata["sampling"]["magnification_edges"])
     combinations = (("q", "rho"), ("reference", "rho"), ("reference", "q"))
@@ -171,22 +194,26 @@ def statistics(points, groups, metadata):
 
 
 def ratio_label(value, _=None):
+    """Format a speed tick as a multiple or a reciprocal below unity."""
     return f"1/{round(1 / value):d}×" if value < 1 else f"{value:g}×"
 
 
 def log_axis(ax, axis):
+    """Show major grid lines and labels on the requested logarithmic axis."""
     getattr(ax, f"set_{axis}scale")("log")
     getattr(ax, f"{axis}axis").set_minor_formatter(NullFormatter())
     ax.grid(True, which="major", alpha=0.8)
 
 
 def save(fig, destination):
+    """Save PNG and SVG versions under the same stem and close the figure."""
     fig.savefig(destination.with_suffix(".png"), dpi=190, bbox_inches="tight")
     fig.savefig(destination.with_suffix(".svg"), bbox_inches="tight")
     plt.close(fig)
 
 
 def interval(ax, result, coordinate, color):
+    """Draw an eligible estimate with thick 68% and thin 95% intervals at the given y value."""
     if not result["eligible"]:
         return
     lo95, hi95 = result["ci95"]
@@ -197,6 +224,11 @@ def interval(ax, result, coordinate, color):
 
 
 def overview(points, groups, edges, summary, directory):
+    """Plot cumulative error and speed distributions by radius, mass ratio and magnification.
+
+    The dashed curves combine all bins. Mark the overall error at the
+    99th percentile and the speed ratio at the median.
+    """
     names = {"rho": r"Source radius $\rho$", "q": r"Mass ratio $q$", "reference": r"Magnification $A_{\rm ref}$"}
     for parameter, label in names.items():
         bins = edges[parameter]
@@ -232,6 +264,10 @@ def overview(points, groups, edges, summary, directory):
 
 
 def parameter_maps(edges, cells, directory):
+    """Map speed ratios and 99th-percentile relative errors over parameter pairs.
+
+    Error labels are in units of ``1e-5``. Grey cells lack an eligible estimate.
+    """
     fig, axes = plt.subplots(2, 3, figsize=(11.6, 6.3), sharex="col", layout="constrained")
     speed_bounds = np.array([1/16, 1/8, 1/4, 1/2, 1, 2, 4, 8, 16])
     speed_cmap = ListedColormap(["#235b7c", "#5791ad", "#96becd", "#d5e4e9",
@@ -280,6 +316,7 @@ def parameter_maps(edges, cells, directory):
 
 
 def regional_intervals(cells, directory):
+    """Compare speed and error intervals across the 25 mass-ratio and radius bins."""
     fig, axes = plt.subplots(1, 2, figsize=(8.4, 8.8), sharey=True, layout="constrained")
     labels = [rf"$q_{{{i+1}}},\rho_{{{j+1}}}$" for j in range(5) for i in range(5)]
     for ax, metric, color in zip(axes, ("speed", "accuracy"), (ORANGE, BLUE)):
@@ -307,6 +344,7 @@ def regional_intervals(cells, directory):
 
 
 def main():
+    """Write figures, a JSON run summary and regional statistics in JSON and CSV."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "results/cpu/figures-benchmark/data")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "results/cpu/figures-benchmark/figures")

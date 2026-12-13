@@ -1,3 +1,5 @@
+"""Compare triple-lens ring intersections with Fourier samples and direct lens mapping."""
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -16,6 +18,7 @@ from microjax.point_source import lens_eq
 
 
 def _setup():
+    """Express a common source centre in the binary centre-of-mass and midpoint frames."""
     params = {"s": 0.9, "q": 0.3, "q3": 0.2, "r3": 0.4, "psi": 0.7}
     geometry = triple_lens_geometry(**params)
     center_cm = jnp.asarray(-0.1 + 0.2j)
