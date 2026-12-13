@@ -7,6 +7,9 @@ This release introduces a new API for binary- and triple-lens modeling.
 - Call `binary_lightcurve(parameters, times, u1=...)` or `triple_lightcurve`
   for a static lens. For a moving binary use `linear_binary_lightcurve`,
   `circular_binary_lightcurve` or `keplerian_binary_lightcurve`.
+- Each light curve exposes `.geometry(parameters, times, epoch=...)` for
+  the source track, lens positions, critical curves and caustics. Use
+  `.plot(ax)` on the result to draw the source plane in fixed axes.
 - All five models accept annual parallax and xallarap. For parallax, add
   `piEN` and `piEE` to the parameter dictionary and pass an `earth_observer`.
   For xallarap, add `xi` and `period` with optional `inclination`, `phase`,

@@ -9,7 +9,7 @@ darkening on CPU and GPU.
 :doc:`calculate a binary light curve <usage>` like the one below.
 
 .. figure:: _static/binary_lightcurve.png
-   :alt: Binary light curve with a brief dip and sharp rise before the main peak.
+   :alt: Binary light curve and source trajectory. Two dots identify the peak and the source position at that time.
    :width: 100%
    :target: usage.html
 

@@ -12,6 +12,31 @@ from typing import NamedTuple
 import jax.numpy as jnp
 
 
+class LightCurveGeometry(NamedTuple):
+    """Source track and lens snapshot in the fixed axes of the reference epoch.
+
+    The complex array ``source`` follows the observation times. The positions
+    ``lenses`` and the rows of ``critical`` and ``caustics`` describe the lens
+    at one ``epoch``. The origin is the centre of mass of lenses 1 and 2.
+    All coordinates use the Einstein radius of the total mass.
+    """
+
+    source: jnp.ndarray
+    lenses: jnp.ndarray
+    critical: jnp.ndarray
+    caustics: jnp.ndarray
+    epoch: float
+
+    def plot(self, ax, *, color="#942942"):
+        """Draw the caustics, source track and lens positions on Matplotlib axes."""
+        ax.plot(self.caustics.real.T, self.caustics.imag.T, color="#24374a", lw=1.2)
+        marker = "o" if self.source.size == 1 else None
+        ax.plot(self.source.real, self.source.imag, color=color, lw=1.6, marker=marker)
+        ax.plot(self.lenses.real, self.lenses.imag, "x", color="#24374a", ms=5)
+        ax.set_aspect("equal")
+        return ax
+
+
 class BinaryGeometry(NamedTuple):
     """Half-separation, mass fraction at +a and midpoint in public coordinates."""
 

@@ -15,27 +15,16 @@ from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 import numpy as np
 
 from microjax import binary_lightcurve, triple_lightcurve
-from microjax.point_source import critical_and_caustic_curves
-from microjax.trajectory import source_trajectory
 
 PARAMETER_LABELS = (r"t_0", r"t_E", r"u_0", "q", "s", r"\alpha", r"\rho", r"q_3", r"s_3", r"\psi")
 
 
 def save_plot(output, times, values, jacobian, params, *, u1=0.5):
     """Match the corresponding GPU example's panels and lens/trajectory inset."""
-    t0, tE, u0, q, s, alpha, rho = params[:7]
+    rho = params[6]
     triple = params.size == 10
-    lens_parameters = dict(q=q, s=s)
-    z1 = -s * q / (1 + q)
-    lenses = [z1, z1 + s]
-    if triple:
-        q3, s3, psi = params[7:]
-        lens_parameters.update(q3=q3, s3=s3, psi=psi)
-        lenses.append(z1 + s3 * np.exp(1j * psi))
-    positions = np.asarray(source_trajectory(times, t0, tE, u0, alpha))
-    critical, caustic = critical_and_caustic_curves(
-        npts=1000 if triple else 500, nlenses=3 if triple else 2, **lens_parameters
-    )
+    model = triple_lightcurve if triple else binary_lightcurve
+    geometry = model.geometry(params, times, npts=1000 if triple else 500)
     fig, axes = plt.subplots(
         params.size + 1,
         1,
@@ -54,15 +43,13 @@ def save_plot(output, times, values, jacobian, params, *, u1=0.5):
         bbox_transform=axes[0].transAxes,
         bbox_to_anchor=(0.05, 0.05, 0.9, 0.9) if triple else (0.06, 0.05, 0.9, 0.9),
     )
-    for curve in caustic:
-        inset.plot(np.asarray(curve.real), np.asarray(curve.imag), color="red", lw=0.7)
-    for curve in critical:
-        inset.plot(np.asarray(curve.real), np.asarray(curve.imag), color="green", lw=0.7)
-    circles = [plt.Circle((w.real, w.imag), radius=rho, fill=False) for w in positions]
+    inset.plot(geometry.caustics.real.T, geometry.caustics.imag.T, color="red", lw=0.7)
+    inset.plot(geometry.critical.real.T, geometry.critical.imag.T, color="green", lw=0.7)
+    circles = [plt.Circle((w.real, w.imag), radius=rho, fill=False) for w in np.asarray(geometry.source)]
     inset.add_collection(
         PatchCollection(circles, match_original=True, alpha=0.05 if triple else 0.08, edgecolor="blue", linewidth=0.5)
     )
-    inset.plot(np.real(lenses), np.imag(lenses), "x", color="black", ms=3)
+    inset.plot(geometry.lenses.real, geometry.lenses.imag, "x", color="black", ms=3)
     inset.set(xlabel=r"$\mathrm{Re}(w)$", ylabel=r"$\mathrm{Im}(w)$", xlim=(-1.5, 1.5), ylim=(-1.5, 1.5))
     inset.set_aspect("equal")
     for index, label in enumerate(PARAMETER_LABELS[: params.size]):

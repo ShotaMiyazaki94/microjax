@@ -32,11 +32,13 @@ params = dict(t0=0.0, tE=10.0, u0=0.1, q=0.001, s=1.0,
 A = mj.binary_lightcurve(params, times, u1=0.5)
 ```
 
-The [binary motion example](example/cpu/binary_motion.py) adds annual
-parallax and a Keplerian lens orbit to a longer event. All binary and
-triple light curves also accept source orbital motion (xallarap) through
-`xi` and `period`. For known source positions, use `mj.mag_binary` or
-`mj.mag_triple`.
+Use `mj.binary_lightcurve.geometry(params, times).plot(ax)` to plot the
+source track, caustics and lens positions on a Matplotlib axis.
+The [binary motion example](example/cpu/binary_motion.py) compares
+the light curves and geometry for a longer event with annual parallax
+and a Keplerian lens orbit. All binary and triple light curves also
+accept source orbital motion (xallarap) through `xi` and `period`.
+For known source positions, use `mj.mag_binary` or `mj.mag_triple`.
 
 ## License
 

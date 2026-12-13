@@ -111,6 +111,38 @@ for the source-radius derivative.
 When porting a VBMicrolensing fit, convert logarithms to physical
 values and check the :ref:`parameter order and angle <vbm-coordinates>`.
 
+.. _light-curve-geometry:
+
+Source tracks and caustics
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Each light curve has a ``.geometry()`` method. Give it the same
+parameters, times and motion options as the light curve. Limb darkening
+does not enter the geometry. No magnification integral is evaluated.
+
+.. code-block:: python
+
+   import matplotlib.pyplot as plt
+
+   geom = mj.binary_lightcurve.geometry(parameters, times)
+   fig, ax = plt.subplots()
+   geom.plot(ax)
+   plt.show()
+
+For a moving binary, ``epoch`` selects one lens configuration and
+defaults to ``tref``. The source track covers all observation times.
+The :ref:`three-model comparison <binary-motion-example>` uses the
+same fixed axes for every snapshot. The positive :math:`x` axis points
+from lens 1 to lens 2 at ``tref``. The solver rotates the source into
+the :ref:`instantaneous lens frame <rotating-lens-coordinates>`,
+whereas the plot rotates each caustic back into the fixed frame.
+
+Set ``npts`` (default 500) to change the number of samples per branch
+of :func:`~microjax.point_source.critical_and_caustic_curves`.
+
+.. autoclass:: microjax.lens_geometry.LightCurveGeometry
+   :members: plot
+
 .. _source-position-api:
 
 Source-position functions

@@ -8,6 +8,10 @@ solver used for a custom source trajectory.
 from collections.abc import Mapping
 from functools import partial
 
+import jax.numpy as jnp
+
+from microjax.lens_geometry import LightCurveGeometry
+from microjax.point_source import critical_and_caustic_curves
 from microjax.trajectory import (
     circular_orbital_motion,
     keplerian_orbital_motion,
@@ -77,6 +81,49 @@ def _lightcurve_inputs(parameters, times, names, tref, observer, parallax, xalla
         xallarap = xallarap_offsets(times, tref=tref, **source_orbit)
 
     return values, tref, parallax, xallarap
+
+
+def _make_geometry(names, orbit=None):
+    """Use the same track and lens model as the light curve, without integrating images."""
+
+    def geometry(parameters, times, *, epoch=None, tref=None, observer=None, parallax=None, xallarap=None, npts=500):
+        """Return the full source track and the lens geometry at one epoch.
+
+        Supply the light curve's parameters, times and motion options. The
+        fixed x axis points from lens 1 to lens 2 at tref (default t0).
+        For a moving binary, epoch selects the lens snapshot (default tref).
+        Use npts samples per critical-curve branch. Call .plot(ax) on the
+        result to draw the caustics, source track and lens positions.
+        """
+        values, tref, parallax, xallarap = _lightcurve_inputs(
+            parameters, times, names, tref, observer, parallax, xallarap
+        )
+        t0, tE, u0, q, s, alpha, _, *extra = values
+        source = source_trajectory(times, t0, tE, u0, alpha, parallax=parallax, xallarap=xallarap)
+        if epoch is None:
+            epoch = tref
+        if jnp.ndim(epoch) != 0:
+            raise ValueError("Choose one scalar epoch for the lens snapshot.")
+
+        # The solver places the binary on the real axis. Rotate its snapshot
+        # back to the fixed axes, leaving the apparent source track unchanged.
+        rotation = 1.0 + 0.0j
+        if orbit is not None:
+            s, angle, *_ = orbit(epoch, s, 0.0, *extra, tref=tref)
+            rotation = jnp.exp(1j * angle)
+        z1 = -s * q / (1 + q)
+        lenses = [z1, z1 + s]
+        lens = dict(s=s, q=q)
+        if names == _TRIPLE:
+            q3, s3, psi = extra
+            lenses.append(z1 + s3 * jnp.exp(1j * psi))
+            lens.update(q3=q3, s3=s3, psi=psi)
+        critical, caustics = critical_and_caustic_curves(npts=npts, nlenses=len(lenses), **lens)
+        return LightCurveGeometry(
+            source, jnp.asarray(lenses) * rotation, critical * rotation, caustics * rotation, epoch
+        )
+
+    return geometry
 
 
 def _bind_solver(backend, config, return_info, cpu, gpu, default_config):
@@ -196,6 +243,8 @@ def _binary_lightcurve(name, orbit, extra_names, backend, config, return_info):
         orbits use tref (default t0). The observer has its own fixed epoch.
         You can also pass precomputed (delta_tau, delta_beta) pairs through
         parallax or xallarap for either input format.
+
+        Use .geometry(parameters, times, ...) for the source track and caustics.
         """
         values, tref, parallax, xallarap = _lightcurve_inputs(
             parameters, times, names, tref, observer, parallax, xallarap
@@ -212,6 +261,7 @@ def _binary_lightcurve(name, orbit, extra_names, backend, config, return_info):
     if lightcurve.__doc__:
         lightcurve.__doc__ = lightcurve.__doc__.format(parameters=", ".join(names))
     lightcurve.parameter_names = names
+    lightcurve.geometry = _make_geometry(names, orbit)
     return lightcurve
 
 
@@ -319,6 +369,7 @@ def make_triple_lightcurve(*, backend="cpu", config=None, return_info=False):
         Add piEN and piEE with an observer for annual parallax, or xi and
         period for source motion at tref (default t0). All optional source
         orbit parameters and offset pairs follow ``binary_lightcurve``.
+        Use .geometry(parameters, times, ...) for the source track and caustics.
         """
         values, _, parallax, xallarap = _lightcurve_inputs(
             parameters, times, _TRIPLE, tref, observer, parallax, xallarap
@@ -336,6 +387,7 @@ def make_triple_lightcurve(*, backend="cpu", config=None, return_info=False):
         )
 
     triple_lightcurve.parameter_names = _TRIPLE
+    triple_lightcurve.geometry = _make_geometry(_TRIPLE)
     return triple_lightcurve
 
 

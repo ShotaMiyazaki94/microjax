@@ -40,22 +40,36 @@ Calculating the magnification
 
 Pass the linear limb-darkening coefficient ``u1`` separately.
 :func:`~microjax.binary_lightcurve` returns one magnification per time.
+Use the same parameters and times with ``.geometry()`` to plot the
+corresponding source track and caustic.
 
 .. code-block:: python
 
    A = mj.binary_lightcurve(parameters, times, u1=0.5)
 
-   fig, ax = plt.subplots(figsize=(7, 3.5), layout="constrained")
-   ax.plot(times, A, color="C0")
+   geom = mj.binary_lightcurve.geometry(parameters, times)
+   i = A.argmax()
+   w = geom.source[i]
+
+   fig, (ax, plane) = plt.subplots(
+       1, 2, figsize=(8, 3.2), width_ratios=[1.45, 1], layout="constrained"
+   )
+   ax.plot(times, A, color="#942942")
+   ax.plot(times[i], A[i], "o", color="#942942")
    ax.set(xlabel="Time (days)", ylabel="Magnification")
+   geom.plot(plane)
+   plane.plot(w.real, w.imag, "o", color="#942942")
+   plane.set(xlim=(-0.18, 0.18), ylim=(-0.16, 0.16), xlabel="x", ylabel="y")
    plt.show()
 
 .. figure:: _static/binary_lightcurve.png
-   :alt: The magnification dips and rises sharply just before day zero.
+   :alt: The light curve and the corresponding source track near the caustic. The two dots mark the same peak just before day zero.
    :width: 100%
 
-   The source passes near a caustic. On this time grid the highest
-   magnification is about 10.48 at day −0.55, before closest approach.
+   The dots mark the same observation. At day −0.55 the magnification
+   reaches 10.48. The right panel shows the source moving up and to the
+   right past the caustic. The cross marks lens 1. Lens 2 lies outside
+   the view. Both axes are in Einstein radii.
 
 A larger source averages the magnification over a wider area, smoothing
 the sharp rise. To compare the two curves, double the radius and plot
@@ -102,25 +116,46 @@ keep the other parameters fixed.
 
 .. figure:: _static/binary_motion.png
    :width: 100%
-   :alt: The three models coincide near day zero. Parallax lowers the two outer peaks. Adding lens orbital motion sharpens them and moves the right peak earlier.
+   :alt: The late peaks of three light curves are matched to their source positions in three panels below. Insets enlarge the upper left cusp of each caustic.
 
-   The models share the same source position and lens geometry at
-   day zero. The right peak falls near day 39 for the static binary.
-   Annual parallax broadens the peak and shifts it to day 37. Adding
+   Each dot on the light curve marks the source position shown below.
+   The right peak falls near day 39 for the static binary. Annual
+   parallax broadens the peak and shifts it to day 37. Adding
    Keplerian lens orbital motion (LOM) sharpens it near day 32.
 
-The binary separation and orientation stay fixed for the first two
-curves. To include annual parallax, add ``piEN`` and ``piEE`` to the
-dictionary and pass the observer with the event's sky coordinates
-and reference date. For the third curve we keep the parallax
-parameters and add the lens orbit.
+Read the lower panels from left to right. The arrows show the
+direction of motion and the crosses locate the lenses. The insets
+enlarge the same patch of sky around the upper left cusp.
+
+* **Static to parallax.** The caustic stays fixed. Annual parallax
+  bends the source track away from the cusp.
+* **Parallax to parallax + LOM.** The apparent track stays the same.
+  The binary turns and its separation changes, moving the cusp.
+  The right panel shows the caustic at the marked epoch only.
+
+All three panels use the binary axis at day zero as the fixed
+:math:`x` axis. The source passes outside the caustic in each model.
+The dots mark source centres and exaggerate the source size.
 
 .. literalinclude:: ../example/cpu/binary_motion.py
    :language: python
    :start-at: tref = 8400.0
-   :end-before: days = times
+   :end-before: days = np.asarray
    :dedent: 4
 
+To inspect another epoch, change ``epoch`` in the geometry call.
+This selects a new lens snapshot while retaining the full source track.
+
+.. code-block:: python
+
+   geom = mj.keplerian_binary_lightcurve.geometry(
+       moving, times, observer=observer, tref=tref, epoch=tref + 32.2
+   )
+   fig, ax = plt.subplots()
+   geom.plot(ax)
+   plt.show()
+
 The :download:`complete script <../example/cpu/binary_motion.py>`
-plots all three curves. To add motion of the source itself, see
+plots all three curves and their :ref:`geometries <light-curve-geometry>`.
+To add motion of the source itself, see
 :ref:`parallax and xallarap <a-moving-binary-with-parallax-and-xallarap>`.

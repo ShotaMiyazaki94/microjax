@@ -33,12 +33,13 @@ Parallax and lens orbital motion
    python example/cpu/binary_motion.py
 
 .. figure:: ../_static/binary_motion.png
-   :alt: Three predictions for a long binary event with distinct peaks before and after the reference epoch.
+   :alt: Three light curves above their source tracks and caustics. The upper left cusp is enlarged in each panel.
    :width: 100%
 
    The :ref:`three models <binary-motion-example>` share the same
-   reference geometry. The differences away from day zero show the
-   effects of annual parallax and Keplerian lens orbital motion (LOM).
+   geometry at day zero. Each panel shows the source track and the
+   caustic at the marked late peak. The last two tracks coincide,
+   while lens orbital motion (LOM) changes the caustic.
 
 The :download:`comparison script <../../example/cpu/binary_motion.py>`
 writes ``results/cpu/example/binary_motion.png``.

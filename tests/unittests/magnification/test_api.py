@@ -9,6 +9,7 @@ import microjax as mj
 from microjax import trajectory as tr
 from microjax._magnification.cpu import lightcurve as cpu_lightcurve
 from microjax._magnification.gpu import lightcurve as gpu_lightcurve
+from microjax.point_source import critical_and_caustic_curves
 
 
 @pytest.mark.parametrize("lens", ["binary", "triple"])
@@ -146,6 +147,40 @@ def test_triple_named_motion_and_explicit_offsets_use_the_same_track(monkeypatch
         named = curve({**lens, **params}, times, observer=observer if par is not None else None)
         np.testing.assert_allclose(named, expected, rtol=1e-12)
         np.testing.assert_allclose(curve(lens, times, parallax=par, xallarap=xal), expected, rtol=1e-12)
+
+
+def test_linear_geometry_rotates_the_lens_snapshot_and_keeps_the_source_track_fixed():
+    params = dict(t0=8402.0, tE=30.0, u0=0.1, q=0.25, s=1.0, alpha=0.7, rho=0.01)
+    params.update(ds_dt=0.05, dtheta_dt=0.1, piEN=0.11, piEE=-0.05)
+    times = jnp.array([8387.0, 8400.0, 8424.0])
+    observer = mj.earth_observer(RA=270.0, Dec=-30.0, tref=8400.0)
+    geometry = mj.linear_binary_lightcurve.geometry
+    initial = geometry(params, times, tref=8400.0, observer=observer, npts=100)
+    later = geometry(params, times, tref=8400.0, epoch=8405.0, observer=observer, npts=100)
+
+    dtau, dbeta = tr.parallax_offsets(times, 0.11, -0.05, observer)
+    track = ((times - 8402.0) / 30.0 + dtau + 1j * (0.1 + dbeta)) * np.exp(0.7j)
+    np.testing.assert_allclose(initial.source, track, atol=1e-12)
+    np.testing.assert_allclose(later.source, track, atol=1e-12)
+    assert initial.epoch == 8400.0 and later.epoch == 8405.0
+    np.testing.assert_allclose(initial.lenses, [-0.2, 0.8])
+
+    # Five days after tref the separation is 1.25 and the axis has turned +0.5 radians.
+    rotation = np.exp(0.5j)
+    critical, caustics = critical_and_caustic_curves(npts=100, s=1.25, q=0.25)
+    np.testing.assert_allclose(later.lenses, np.array([-0.25, 1.0]) * rotation)
+    np.testing.assert_allclose(later.critical, critical * rotation, atol=1e-12)
+    np.testing.assert_allclose(later.caustics, caustics * rotation, atol=1e-12)
+
+
+def test_triple_geometry_uses_lens_one_for_the_third_body_and_t0_for_the_epoch():
+    params = jnp.array([4.0, 20.0, 0.1, 0.5, 1.5, 0.0, 0.01, 0.1, 0.8, jnp.pi / 2])
+    times = jnp.array([3.0, 4.0, 6.0])
+    geometry = mj.triple_lightcurve.geometry(params, times, npts=100)
+    assert geometry.epoch == 4.0
+    np.testing.assert_allclose(geometry.source, (times - 4.0) / 20.0 + 0.1j)
+    np.testing.assert_allclose(geometry.lenses, [-0.5, 1.0, -0.5 + 0.8j])
+    assert geometry.critical.shape == geometry.caustics.shape == (6, 100)
 
 
 def test_unknown_parameter_names_and_old_triple_coordinates():
