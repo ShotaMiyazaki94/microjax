@@ -3,8 +3,9 @@ Finite-source magnification
 
 Use observation times for a model below or
 :ref:`source positions <source-position-api>` for a custom trajectory.
-The default is ``backend="cpu"``. See :doc:`../usage` for a binary event
-and :doc:`../finite_source_cpu` for the image integration.
+The default is ``backend="cpu"``. See :doc:`../usage` for a binary event,
+:doc:`../coordinates` for the VBMicrolensing conventions and
+:doc:`../finite_source_cpu` for the image integration.
 
 Event light curves
 ------------------
@@ -128,7 +129,8 @@ of lenses 1 and 2, whose positions on the real axis are
    * - ``r3``, ``psi``
      - Distance and angle (radians) of lens 3 from the midpoint of lenses 1 and 2.
 
-For a triple lens, the same origin gives
+For a triple lens, the :ref:`third-lens diagram <third-lens-coordinates>`
+shows where to measure ``r3`` and ``psi``. In the centre-of-mass frame,
 
 .. math::
 

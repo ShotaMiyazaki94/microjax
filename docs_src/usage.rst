@@ -28,7 +28,8 @@ Enable double precision before creating any arrays.
 At closest approach on day zero (``t0``), the source is 0.1 Einstein
 radii (``u0``) from the binary centre of mass. It travels one Einstein radius
 in 10 days (``tE``) at an angle of 50° to the binary axis. Pass
-``alpha`` in radians.
+``alpha`` in radians. The :doc:`trajectory diagram <coordinates>` shows
+which side of the origin corresponds to positive ``u0``.
 
 The companion has one thousandth of the primary's mass (``q``).
 The lens separation (``s``) and source radius (``rho``) are both in

@@ -2,6 +2,8 @@ Point sources and caustics
 ==========================
 
 The first two functions use the :ref:`finite-source coordinates <lens-coordinates>`.
+See :doc:`../coordinates` for the distinction between the centre of mass
+and the midpoint.
 
 .. autofunction:: microjax.point_source.mag_point_source
 

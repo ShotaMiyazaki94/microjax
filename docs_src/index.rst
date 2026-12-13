@@ -28,6 +28,7 @@ For the calculation behind each point, see
 
    getting_started
    usage
+   coordinates
    autodiff
    inference
    examples/index

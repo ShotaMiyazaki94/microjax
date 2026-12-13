@@ -5,7 +5,9 @@ Trajectories
 
 Three motions enter a binary light curve. Earth's motion (parallax) and
 the source's orbit (xallarap) shift the source along and across its track.
-The lens orbit changes the separation and turns the lens axis.
+The lens orbit changes the separation and turns the lens axis. See
+:doc:`../coordinates` for the sign of ``u0``, the definition of ``alpha``
+and the :ref:`conversion to VBMicrolensing <vbm-coordinates>`.
 
 A moving binary with parallax and xallarap
 ------------------------------------------
@@ -58,11 +60,9 @@ The CPU solver retains its estimate when it flags an epoch. Inspect
 From offsets to source positions
 ---------------------------------
 
-Write the sum of the two offsets as
-:math:`(\Delta\tau, \Delta\beta)`. At the reference epoch the source
-track makes an angle :math:`\alpha` with the binary axis. If the lens
-has since rotated counterclockwise by :math:`\theta_L(t)`, the angle
-in the instantaneous lens frame decreases by that amount.
+Write the sum of the two offsets as :math:`(\Delta\tau, \Delta\beta)`.
+The :ref:`lens-frame diagram <rotating-lens-coordinates>` shows why the
+lens rotation :math:`\theta_L(t)` is subtracted from the track angle.
 
 .. math::
 

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 382" width="760" height="382"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Binary lens and straight source track in the lens frame</title>
+  <desc id="desc">The lens positions are −0.3 and +0.9, with centre of mass O at zero and midpoint M at +0.3. The source travels at 30 degrees above the positive x axis. The perpendicular from O to the source at t zero has length 0.4 and points along positive beta.</desc>
+  <defs>
+    <style>
+      text { fill:#283333; font: 19px Arial, sans-serif; text-anchor:middle }
+      .math { font: italic 24px "Times New Roman", "Liberation Serif", serif }
+      .source { fill:#892e48 }
+      .axis { stroke:#74817e; stroke-width:1.5; fill:none }
+      .guide { stroke:#667875; stroke-width:1.6; stroke-dasharray:6 5; fill:none }
+      .measure { stroke:#244f78; stroke-width:1.8; fill:none }
+      .blue { fill:#244f78 }
+      .num { font-style:normal }
+      .sub { font-size:16px; font-style:normal }
+    </style>
+    <marker id="grey" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0 1 8 4 0 7Z" fill="#74817e"/>
+    </marker>
+    <marker id="red" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 1 7 3.5 0 6Z" fill="#892e48"/>
+    </marker>
+    <marker id="blue" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 1 7 3.5 0 6Z" fill="#244f78"/>
+    </marker>
+  </defs>
+  <rect width="760" height="382" fill="white"/>
+  <!-- The lens frame has 400 drawing units per Einstein radius. -->
+  <path class="axis" d="M26 274H728" marker-end="url(#grey)"/>
+  <path class="axis" d="M300 289V20" marker-end="url(#grey)"/>
+  <text class="math" x="744" y="281">x</text>
+  <text class="math" x="281" y="29">y</text>
+
+  <!-- The source frame is turned counterclockwise through 30 degrees. -->
+  <g transform="translate(300 274) rotate(-30)">
+    <path class="guide" d="M0 0H326" marker-end="url(#grey)"/>
+    <path class="guide" d="M0 -160V-244" marker-end="url(#grey)"/>
+    <path class="measure" d="M0 0V-160M0 -144H16V-160"/>
+    <path d="M-211 -160H222" fill="none" stroke="#892e48" stroke-width="3" marker-end="url(#red)"/>
+    <circle cy="-160" r="10" stroke="#892e48" stroke-width="2.4" fill="#f4e3de"/>
+    <circle cy="-160" r="3" fill="#892e48"/>
+  </g>
+  <text class="math" x="615" y="115">+τ</text>
+  <text class="math" x="163" y="51">+β</text>
+  <text class="math source" x="167" y="128">w(t<tspan class="sub" dy="5">0</tspan><tspan dy="-5">)</tspan></text>
+  <text class="source" x="488" y="34">Increasing <tspan class="math">t</tspan></text>
+  <text class="math blue" x="235" y="217">u<tspan class="sub" dy="5">0</tspan></text>
+  <path class="measure" d="M400 274A100 100 0 0 0 386.603 224" marker-end="url(#blue)"/>
+  <text class="math blue" x="455" y="244">α = <tspan class="num">30°</tspan></text>
+
+  <circle cx="180" cy="274" r="12.5" fill="#283333"/>
+  <circle cx="660" cy="274" r="7.2" fill="#283333"/>
+  <circle cx="300" cy="274" r="5.5" stroke="#283333" stroke-width="2" fill="white"/>
+  <path d="M420 267l7 7-7 7-7-7Z" stroke="#283333" stroke-width="1.6" fill="white"/>
+  <text class="math" x="180" y="313">z<tspan class="sub" dy="5">1</tspan></text>
+  <text class="math" x="660" y="313">z<tspan class="sub" dy="5">2</tspan></text>
+  <text class="math" x="300" y="313">O</text>
+  <text class="math" x="420" y="313">M</text>
+  <path class="axis" d="M180 328V360M660 328V360M180 350H368M472 350H660"/>
+  <path d="M180 350l12 -4v8ZM660 350l-12 -4v8Z" fill="#74817e"/>
+  <text class="math" x="420" y="358">s = <tspan class="num">1.2</tspan></text>
+</svg>

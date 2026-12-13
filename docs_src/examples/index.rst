@@ -36,7 +36,8 @@ Triple lens
 
 The triple model appends ``q3, r3, psi`` to the seven binary parameters.
 Here the third lens is at ``0.3 + 1.2j`` relative to the **binary midpoint**.
-The source trajectory still uses the :ref:`binary centre of mass <lens-coordinates>`.
+The :ref:`third-lens diagram <third-lens-coordinates>` shows how this
+offset relates to the binary centre of mass used for the source trajectory.
 
 .. code-block:: python
 
@@ -46,11 +47,11 @@ The source trajectory still uses the :ref:`binary centre of mass <lens-coordinat
    import jax.numpy as jnp
    import microjax as mj
 
-   z3 = 0.3 + 1.2j
+   d3 = 0.3 + 1.2j  # from the midpoint of lenses 1 and 2
    # t0, tE, u0, q, s, alpha, rho, q3, r3, psi
    parameters = jnp.array([
        0.0, 10.0, 0.1, 0.1, 1.1, jnp.deg2rad(50.0), 0.01,
-       0.01, abs(z3), jnp.angle(z3),
+       0.01, abs(d3), jnp.angle(d3),
    ])
    times = jnp.linspace(-5.0, 10.0, 1000)
    lightcurve = mj.make_triple_lightcurve(backend="cpu")
