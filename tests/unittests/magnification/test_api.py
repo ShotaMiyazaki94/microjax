@@ -62,3 +62,34 @@ def test_configuration_errors_are_reported_at_creation():
         mj.make_mag_binary(backend="gpu", return_info=True)
     with pytest.raises(ValueError, match="config applies only"):
         mj.make_mag_triple(backend="cpu", config=mj.TripleMagConfig())
+
+
+@pytest.mark.parametrize(
+    "factory, extra",
+    [
+        (mj.make_binary_lightcurve, []),
+        (mj.make_linear_binary_lightcurve, [0.002, 0.015]),
+        (mj.make_circular_binary_lightcurve, [0.0, 0.015, 0.0]),
+        (mj.make_keplerian_binary_lightcurve, [0.0, 0.015, 0.0, 0.0, 1.0]),
+    ],
+)
+def test_binary_models_rotate_the_offset_track_from_the_lens_reference_epoch(factory, extra):
+    # For a face-on circle both orbital models reduce to a constant rotation.
+    # Choose different t0 and tref to catch an accidental rotation about t0.
+    times = jnp.array([-5.0, -1.0, 0.0, 4.0, 6.0])
+    event = jnp.array([0.0, 30.0, 0.1, 0.03, 1.1, 0.7, 0.01, *extra])
+    parallax = (0.001 * times**2, -0.001 * times)
+    xallarap = (0.003 * jnp.cos(times), 0.002 * jnp.sin(times))
+    curve = factory(return_info=True)
+    result = curve(event, times, tref=-1.0, u1=0.5, parallax=parallax, xallarap=xallarap)
+
+    tau = times / 30.0 + parallax[0] + xallarap[0]
+    beta = 0.1 + parallax[1] + xallarap[1]
+    angle = 0.7 - (0.015 if extra else 0.0) * (times + 1.0)
+    s = 1.1 + 0.002 * (times + 1.0) if factory is mj.make_linear_binary_lightcurve else 1.1
+    mag = mj.make_mag_binary(return_info=True)
+    expected = mag((tau + 1j * beta) * jnp.exp(1j * angle), 0.01, s=s, q=0.03, u1=0.5)
+    np.testing.assert_allclose(result.magnification, expected.magnification, rtol=1e-10)
+    np.testing.assert_array_equal(result.status, expected.status)
+    with pytest.raises(ValueError, match=f"Expected {len(event)} binary parameters"):
+        curve(event[:-1], times)

@@ -7,7 +7,12 @@ solver used for a custom source trajectory.
 
 from functools import partial
 
-import jax.numpy as jnp
+from microjax.trajectory import (
+    circular_orbital_motion,
+    keplerian_orbital_motion,
+    linear_orbital_motion,
+    source_trajectory,
+)
 
 from .cpu import lightcurve as cpu
 from .gpu import lightcurve as gpu
@@ -65,7 +70,8 @@ def make_mag_binary(*, backend="cpu", config=None, return_info=False):
 
         Pass a one-dimensional complex array ``w_points = x + 1j*y`` relative to
         the binary centre of mass. Positions, source radius ``rho`` and separation
-        ``s`` are in units of the angular Einstein radius. The secondary lies
+        ``s`` are in units of the angular Einstein radius. Pass a fixed ``s`` or
+        a vector matching ``w_points`` for a moving lens. The secondary lies
         on the positive real axis and ``q = m2/m1``.
 
         ``u1`` is the linear limb-darkening coefficient. Zero gives a uniform disk.
@@ -112,24 +118,46 @@ def make_mag_triple(*, backend="cpu", config=None, return_info=False):
     return mag_triple
 
 
-def _trajectory(times, t0, tE, u0, alpha):
-    """Return positions on a straight track in the binary centre-of-mass frame.
+def _binary_lightcurve(orbit, n_parameters, backend, config, return_info):
+    """Bind one binary orbit and solver, keeping all event parameters dynamic."""
+    mag = make_mag_binary(backend=backend, config=config, return_info=return_info)
 
-    Before rotation, the source passes ``1j*u0`` at ``t0`` and travels
-    one Einstein radius per ``tE``. Rotate the track by ``alpha`` radians.
-    """
-    tau = (jnp.asarray(times) - t0) / tE
-    return (tau + 1j * u0) * jnp.exp(1j * alpha)
+    def lightcurve(parameters, times, *, u1=0.0, tref=None, parallax=None, xallarap=None):
+        """Evaluate one source with optional offsets in the source-track frame.
+
+        The first seven entries are [t0, tE, u0, q, s, alpha, rho]. For a
+        moving lens, append the orbital parameters specified by the factory.
+        The lens reference epoch defaults to t0.
+        """
+        if len(parameters) != n_parameters:
+            raise ValueError(f"Expected {n_parameters} binary parameters, got {len(parameters)}")
+        t0, tE, u0, q, s, alpha, rho, *rates = parameters
+        lens_angle = 0.0
+        if orbit is not None:
+            # Measure the lens rotation from its direction at tref. The
+            # source angle relative to the moving axis is alpha - lens_angle.
+            s, lens_angle, *_ = orbit(times, s, 0.0, *rates, tref=t0 if tref is None else tref)
+        w = source_trajectory(
+            times, t0, tE, u0, alpha, parallax=parallax, xallarap=xallarap, lens_angle=lens_angle
+        )
+        return mag(w, rho, s=s, q=q, u1=u1)
+
+    return lightcurve
 
 
 def make_binary_lightcurve(*, backend="cpu", config=None, return_info=False):
-    """Create ``lightcurve(parameters, times, *, u1=0.0)`` for a static binary.
+    """Create a light curve for a binary lens with fixed separation and orientation.
 
     Supply ``[t0, tE, u0, q, s, alpha, rho]`` in this order. Use the same
     time unit for ``t0``, ``tE`` and the one-dimensional array ``times``.
     The signed impact parameter ``u0`` and angle ``alpha`` in radians
-    set the track in the binary centre-of-mass frame. The position is
+    set the track in the binary centre-of-mass frame. Without offsets the position is
     ``w = ((times - t0) / tE + 1j*u0) * exp(1j*alpha)``.
+
+    Pass optional ``parallax`` and ``xallarap`` pairs from
+    :func:`~microjax.trajectory.parallax_offsets` and
+    :func:`~microjax.trajectory.xallarap_offsets` to the returned function.
+    Each pair shifts one source along and across the track before rotation.
 
     The lens parameters and linear limb-darkening coefficient ``u1`` follow
     :func:`mag_binary`. Backend and status options follow :func:`make_mag_binary`.
@@ -142,19 +170,45 @@ def make_binary_lightcurve(*, backend="cpu", config=None, return_info=False):
         A = lightcurve(parameters, times, u1=0.5)
         dA = jax.jacfwd(lightcurve)(parameters, times, u1=0.5)
     """
-    mag = make_mag_binary(backend=backend, config=config, return_info=return_info)
+    return _binary_lightcurve(None, 7, backend, config, return_info)
 
-    def lightcurve(parameters, times, *, u1=0.0):
-        """Evaluate a static binary at the observation times.
 
-        Pass ``[t0, tE, u0, q, s, alpha, rho]`` and a one-dimensional time array.
-        The trajectory angle is in radians. Each time gives one magnification
-        and, if requested at creation, a CPU status flag.
-        """
-        t0, tE, u0, q, s, alpha, rho = parameters
-        return mag(_trajectory(times, t0, tE, u0, alpha), rho, s=s, q=q, u1=u1)
+def make_linear_binary_lightcurve(*, backend="cpu", config=None, return_info=False):
+    """Create a binary light curve with constant rates of separation and rotation.
 
-    return lightcurve
+    Append ``[ds_dt, dtheta_dt]`` to the seven :func:`make_binary_lightcurve`
+    parameters. The two rates are in Einstein radii and radians per unit
+    time. Positive ``dtheta_dt`` rotates the lens counterclockwise, reducing
+    the angle of the track in the lens frame. Keep the separation positive.
+
+    Call the result with the same options as the static curve. Use
+    ``tref`` (default ``t0``) for the epoch of ``s`` and ``alpha``.
+    """
+    return _binary_lightcurve(linear_orbital_motion, 9, backend, config, return_info)
+
+
+def make_circular_binary_lightcurve(*, backend="cpu", config=None, return_info=False):
+    """Create a binary light curve for a projected circular orbit.
+
+    Append ``[w1, w2, w3]`` to the seven :func:`make_binary_lightcurve`
+    parameters. Use the instantaneous rates from
+    :func:`~microjax.trajectory.circular_orbital_motion`. The returned
+    function accepts the static curve's options and a lens reference
+    epoch ``tref`` (default ``t0``) for the separation, angle and rates.
+    """
+    return _binary_lightcurve(circular_orbital_motion, 10, backend, config, return_info)
+
+
+def make_keplerian_binary_lightcurve(*, backend="cpu", config=None, return_info=False):
+    """Create a binary light curve for a bound Keplerian orbit.
+
+    Append ``[w1, w2, w3, szs, ar]`` to the seven :func:`make_binary_lightcurve`
+    parameters. Use the rates and separation ratios from
+    :func:`~microjax.trajectory.keplerian_orbital_motion`. The returned
+    function accepts the static curve's options and a lens reference
+    epoch ``tref`` (default ``t0``) for all orbital quantities and ``alpha``.
+    """
+    return _binary_lightcurve(keplerian_orbital_motion, 12, backend, config, return_info)
 
 
 def make_triple_lightcurve(*, backend="cpu", config=None, return_info=False):
@@ -180,7 +234,7 @@ def make_triple_lightcurve(*, backend="cpu", config=None, return_info=False):
         """
         t0, tE, u0, q, s, alpha, rho, q3, r3, psi = parameters
         return mag(
-            _trajectory(times, t0, tE, u0, alpha),
+            source_trajectory(times, t0, tE, u0, alpha),
             rho,
             s=s,
             q=q,

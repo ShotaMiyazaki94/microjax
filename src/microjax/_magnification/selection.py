@@ -6,6 +6,8 @@ also examine nonphysical polynomial roots and the proximity of cusps
 and planetary caustics.
 """
 
+from __future__ import annotations
+
 from functools import partial
 
 import jax.numpy as jnp
@@ -58,11 +60,13 @@ def _caustics_proximity_test(
     else:
         raise ValueError("nlenses must be 2 or 3")
 
+    # A moving binary has one column per source. Broadcast over images only.
+    expansion = (1,) * z.ndim
+    positions = lens_positions[:, None, :] if lens_positions.ndim == 2 else lens_positions.reshape((-1,) + expansion)
+    masses = lens_masses.reshape((-1,) + expansion)
+
     def derivative_sum(value, power):
         """Sum inverse powers of the lens separations with the mass fractions as weights."""
-        expansion = (1,) * value.ndim
-        positions = lens_positions.reshape((-1,) + expansion)
-        masses = lens_masses.reshape((-1,) + expansion)
         return jnp.sum(
             masses / (value[None, ...] - positions) ** power,
             axis=0,
@@ -132,7 +136,7 @@ def _binary_prefilter(
     w_points: Array,
     rho: float,
     u1: float,
-    s: float,
+    s: float | Array,
     q: float,
     c_m: float = 1.0e-2,
     c_f: float = 5.0,
@@ -140,7 +144,8 @@ def _binary_prefilter(
 ) -> tuple[Array, Array, Array, Array]:
     """Estimate binary magnifications and flag positions for full integration.
 
-    Pass source positions in the binary centre-of-mass frame. The four
+    Pass source positions in the binary centre-of-mass frame and either a
+    fixed separation or one separation per position. The four
     outputs are the estimate for ``u1``, an acceptance mask, the absolute
     multipole correction and a magnification scale floored at one.
 
@@ -149,6 +154,8 @@ def _binary_prefilter(
     The CPU solver applies an additional relative correction threshold.
     """
 
+    if jnp.ndim(s) > 1 or jnp.shape(s) not in ((), jnp.shape(w_points)):
+        raise ValueError("s must be a scalar or a 1-D array matching w_points")
     lens = binary_geometry(s, q)
     w_points_shifted = w_points - lens.shifted
 
@@ -162,7 +169,7 @@ def _binary_prefilter(
         rho,
         nlenses=2,
         u1=jnp.stack((u1, jnp.zeros_like(u1))),
-        a=lens.a,
+        a=lens.a[:, None] if jnp.ndim(s) else lens.a,
         e1=lens.e1,
     )
     mu_multi = magnification[..., 0]

@@ -5,6 +5,8 @@ Group the remaining positions into batches for image-plane integration,
 then restore the original trajectory order.
 """
 
+from __future__ import annotations
+
 from functools import partial
 
 import jax.numpy as jnp
@@ -201,7 +203,7 @@ def mag_binary(
     w_points: Array,
     rho: float,
     *,
-    s: float,
+    s: float | Array,
     q: float,
     u1: float = 0.0,
     config: BinaryMagConfig = DEFAULT_BINARY_CONFIG,
@@ -210,7 +212,8 @@ def mag_binary(
 
     Use the binary centre of mass as the origin, with the secondary on the
     positive real axis. Supply source radius ``rho`` and separation ``s`` in
-    Einstein radii and mass ratio ``q = m2/m1``. The linear limb-darkening
+    Einstein radii and mass ratio ``q = m2/m1``. The separation can be a
+    scalar or one value per source position. The linear limb-darkening
     coefficient ``u1`` and batch settings in ``config`` are static under JIT.
 
     Positions that fail the hexadecapole checks use 19 radial nodes per
@@ -218,11 +221,11 @@ def mag_binary(
     A finite result has no guaranteed error bound.
     """
 
+    s = jnp.asarray(s)
     multipole, accepted, _, _ = _binary_prefilter(w_points, rho, u1, s, q)
 
     options = dict(
         **_boundary_options(config),
-        s=s,
         q=q,
         fixed_radial_order=19,
         robust_roots=False,
@@ -231,17 +234,21 @@ def mag_binary(
         _radial_interval_capacity=_FAST_RADIAL_INTERVAL_CAPACITY,
     )
 
-    def boundary(w):
-        """Integrate a binary image with the selected source brightness law."""
+    # Keep each moving lens with its source through compaction and tile padding.
+    samples = jnp.stack((w_points, s), axis=-1) if s.ndim else w_points
+
+    def boundary(sample):
+        """Integrate one source at the projected separation of its epoch."""
+        w, separation = (sample[0], sample[1].real) if s.ndim else (sample, s)
         if u1 == 0.0:
-            result = mag_uniform_boundary(w, rho, **options)
+            result = mag_uniform_boundary(w, rho, s=separation, **options)
         else:
             result = mag_limb_dark_boundary(
-                w, rho, u1=u1, deep_topology_sampling=False, angular_profile_subdivisions=1, **options
+                w, rho, s=separation, u1=u1, deep_topology_sampling=False, angular_profile_subdivisions=1, **options
             )
         return _validated_magnification(result)
 
-    return _integrate_selected(w_points, multipole, accepted, boundary, config)
+    return _integrate_selected(samples, multipole, accepted, boundary, config)
 
 
 @partial(

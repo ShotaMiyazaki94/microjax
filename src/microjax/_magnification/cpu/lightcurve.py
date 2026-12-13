@@ -5,6 +5,8 @@ positions that fail the geometric or correction tests need individual
 image-plane integrals.
 """
 
+from __future__ import annotations
+
 import jax.numpy as jnp
 from jax import jit, lax, tree_util, vmap
 
@@ -70,7 +72,11 @@ def mag_cpu_hybrid_lightcurve(
     def evaluate(i, values):
         """Replace one rejected estimate and its status at the original source index."""
         index = indices[i]
-        solved = mag_cpu_one_shot(w_points[index], rho, lens=lens, u1=u1)
+        # A moving binary shares its mass fractions across the trajectory.
+        current = lens
+        if lens.s.ndim:
+            current = lens._replace(s=lens.s[index], positions=lens.positions[:, index])
+        solved = mag_cpu_one_shot(w_points[index], rho, lens=current, u1=u1)
         return tree_util.tree_map(
             lambda array, value: array.at[index].set(value),
             values,
@@ -85,12 +91,13 @@ def mag_binary(
     w_points: Array,
     rho: float,
     *,
-    s: float,
+    s: float | Array,
     q: float,
     u1: float = 0.0,
 ):
     """Return binary magnifications and statuses for a 1-D array of source centres.
 
+    Use a scalar separation ``s`` or one value per source position.
     The linear limb-darkening coefficient ``u1`` sets the brightness profile.
     A common uniform-source estimate selects which positions to integrate
     for every value of ``u1``.
@@ -101,6 +108,7 @@ def mag_binary(
     # formerly relaxed uniform-only gate admitted non-convergent
     # hexadecapole series for source discs intersecting a close-binary
     # caustic, while the identical LD geometry correctly entered full ICRS.
+    s = jnp.asarray(s)
     multipole, accepted, multipole_error, multipole_trigger_scale = _binary_prefilter(
         w_points,
         rho,
