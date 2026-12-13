@@ -75,6 +75,7 @@ both over the same two days.
 
 The original ``parameters`` array is unchanged. :doc:`autodiff` shows
 how to measure this sensitivity to source radius at each time.
+For a moving binary or an orbiting source, see :doc:`api/trajectory`.
 
 Magnification to observed flux
 ------------------------------

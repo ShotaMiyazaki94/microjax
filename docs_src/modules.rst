@@ -1,8 +1,8 @@
 API reference
 =============
 
-For event parameters and observation times, use
-:func:`~microjax.make_binary_lightcurve` or :func:`~microjax.make_triple_lightcurve`.
+Choose a :doc:`light curve <api/magnification>` for a binary or triple lens.
+See :doc:`api/trajectory` for parallax, xallarap and lens orbital motion.
 For a custom trajectory, pass complex source positions to the
 :ref:`source-position functions <source-position-api>`.
 

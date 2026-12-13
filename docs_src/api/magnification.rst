@@ -1,7 +1,7 @@
 Finite-source magnification
 ===========================
 
-Use observation times for a static event or
+Use observation times for a model below or
 :ref:`source positions <source-position-api>` for a custom trajectory.
 The default is ``backend="cpu"``. See :doc:`../usage` for a binary event
 and :doc:`../finite_source_cpu` for the image integration.
@@ -9,9 +9,35 @@ and :doc:`../finite_source_cpu` for the image integration.
 Event light curves
 ------------------
 
-.. autofunction:: microjax.make_binary_lightcurve
+Start with the same seven parameters for every binary lens,
+``[t0, tE, u0, q, s, alpha, rho]``. Choose a model for the lens and
+append its orbital parameters in the order shown.
 
-.. autofunction:: microjax.make_triple_lightcurve
+.. list-table::
+   :header-rows: 1
+   :widths: 17 50 33
+
+   * - Lens
+     - Light curve
+     - Extra parameters
+   * - Static
+     - :func:`~microjax.make_binary_lightcurve`
+     - None
+   * - Linear
+     - :func:`~microjax.make_linear_binary_lightcurve`
+     - ``ds_dt, dtheta_dt``
+   * - Circular
+     - :func:`~microjax.make_circular_binary_lightcurve`
+     - ``w1, w2, w3``
+   * - Keplerian
+     - :func:`~microjax.make_keplerian_binary_lightcurve`
+     - ``w1, w2, w3, szs, ar``
+
+The linear model describes a short arc when the data constrain only the
+instantaneous changes in separation and angle. A circular orbit imposes
+constant three-dimensional separation. Use the Keplerian model to allow
+eccentricity. See :doc:`trajectory` for a worked example with annual parallax
+and source orbital motion (xallarap).
 
 .. list-table::
    :header-rows: 1
@@ -20,25 +46,36 @@ Event light curves
    * - Event parameter
      - Meaning
    * - ``t0``
-     - Time of closest approach to the centre of mass of lenses 1 and 2.
+     - Closest approach of the unperturbed track to the centre of mass of lenses 1 and 2.
    * - ``tE``
      - Time to move one Einstein radius, in the same units as ``times`` and ``t0``.
    * - ``u0``
      - Signed closest separation from the binary centre of mass, in Einstein radii.
    * - ``alpha``
-     - Trajectory angle from the binary axis, in radians.
+     - Trajectory angle from the binary axis at ``tref`` (default ``t0``), in radians.
 
 Pass the linear limb-darkening coefficient ``u1`` separately. In the
 :doc:`Jacobian <../autodiff>`, each row corresponds to one observation
 and the columns follow the event parameter order above.
+
+.. autofunction:: microjax.make_binary_lightcurve
+
+.. autofunction:: microjax.make_linear_binary_lightcurve
+
+.. autofunction:: microjax.make_circular_binary_lightcurve
+
+.. autofunction:: microjax.make_keplerian_binary_lightcurve
+
+.. autofunction:: microjax.make_triple_lightcurve
 
 .. _source-position-api:
 
 Source-position functions
 -------------------------
 
-Supply a one-dimensional complex array ``w = x + 1j*y`` and fixed lens
-parameters. For annual parallax, see :doc:`trajectory`.
+Supply a one-dimensional complex array ``w = x + 1j*y``. For a binary,
+``s`` can be a scalar or a vector with one separation per position.
+For a triple, keep all lens parameters fixed.
 
 .. code-block:: python
 

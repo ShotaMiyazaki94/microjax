@@ -9,8 +9,20 @@ This release introduces a new API for binary- and triple-lens modeling.
   to choose `backend="cpu"` or `backend="gpu"` once; CPU is the default.
 - For event modeling, `make_binary_lightcurve` and `make_triple_lightcurve`
   return `lightcurve(parameters, times, u1=...)`. Binary parameters are
-  `[t0, tE, u0, q, s, alpha, rho]`; triples append `[q3, r3, psi]`.
+  `[t0, tE, u0, q, s, alpha, rho]`. Triples append `[q3, r3, psi]`.
   These fixed-length arrays support JIT compilation and forward Jacobians.
+- Moving binary lenses use `make_linear_binary_lightcurve`,
+  `make_circular_binary_lightcurve` or `make_keplerian_binary_lightcurve`.
+  All four binary curves accept `parallax` and `xallarap` offsets. For a
+  custom trajectory, `mag_binary` accepts a separation per position.
+- Added `source_trajectory` and `xallarap_offsets` for one or two luminous
+  sources. The ephemeris function `compute_parallax_ephem` is also available
+  as `parallax_offsets`. Earlier orbit, `_state` and `_jit` names still work.
+- Circular lens orbits now preserve the sign of `w3`. Reversing it mirrors
+  the orbit across the sky plane. A nonzero `w1` with `w3=0` cannot describe
+  a circular orbit and returns NaNs. Keplerian orbits use the supplied `ar`
+  without adding `1e-8`. The Kepler solver now handles high eccentricity
+  near periastron and differentiates the implicit equation.
 - CPU binary and triple calculations share an adaptive image integrator.
   Uniform and linearly limb-darkened sources use the same calculation, with
   `u1=0` selecting a uniform brightness profile. `return_info=True` adds

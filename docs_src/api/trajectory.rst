@@ -3,50 +3,167 @@ Trajectories
 
 .. py:module:: microjax.trajectory
 
-Annual parallax
----------------
+Three motions enter a binary light curve. Earth's motion (parallax) and
+the source's orbit (xallarap) shift the source along and across its track.
+The lens orbit changes the separation and turns the lens axis.
 
-Use ``set_parallax_ephem`` once per event, then call ``compute_parallax_ephem``
-for each trial pair ``(piEN, piEE)``. Add the returned offsets to the
-along-track and transverse coordinates before rotating into the lens frame.
+A moving binary with parallax and xallarap
+------------------------------------------
+
+Choose a :doc:`binary light curve <magnification>` for the lens orbit.
+Here the first seven parameters describe the event at the reference
+epoch. The last five specify a Keplerian orbit. All times are in days
+relative to JD 2450000.
+
+.. code-block:: python
+
+   import jax
+   jax.config.update("jax_enable_x64", True)
+
+   import jax.numpy as jnp
+   import microjax as mj
+   from microjax import trajectory as tr
+
+   tref = 8400.0
+   times = tref + jnp.linspace(-45.0, 45.0, 181)
+   event = jnp.array([
+       8400.0, 45.0, 0.1, 0.15, 1.15, 0.2, 0.005,  # t0, tE, u0, q, s, alpha, rho
+       0.01, 0.02, 0.01, 0.25, 0.9,                 # w1, w2, w3, szs, ar
+   ])
+   curve = mj.make_keplerian_binary_lightcurve(return_info=True)
+   projector = tr.set_parallax_ephem(tref, RA=270.0, Dec=-30.0)
+
+   @jax.jit
+   def model(event, times, piEN, piEE, xi):
+       par = tr.parallax_offsets(times, piEN, piEE, projector)
+       xal = tr.xallarap_offsets(
+           times, xi=xi, period=65.0, tref=tref, inclination=0.4, phase=1.1,
+       )
+       return curve(event, times, tref=tref, u1=0.5, parallax=par, xallarap=xal)
+
+   result = model(event, times, 0.11, -0.05, 0.023)
+   A = result.magnification
+   flagged_times = times[result.status != 0]
+
+Build the projector once per event. Keeping the offsets inside ``model``
+lets JAX differentiate the magnification with respect to the parallax
+components and source orbit. Omit either keyword from ``curve`` to leave
+out that motion. The same two keywords work for a static, linear or
+circular binary.
+
+The CPU solver retains its estimate when it flags an epoch. Inspect
+``flagged_times`` before using the curve in a fit. See
+:ref:`CPU result and status <cpu-status>` for the meaning of these flags.
+
+From offsets to source positions
+---------------------------------
+
+Write the sum of the two offsets as
+:math:`(\Delta\tau, \Delta\beta)`. At the reference epoch the source
+track makes an angle :math:`\alpha` with the binary axis. If the lens
+has since rotated counterclockwise by :math:`\theta_L(t)`, the angle
+in the instantaneous lens frame decreases by that amount.
 
 .. math::
 
-   w(t) = \left[\frac{t-t_0}{t_E} + \Delta\tau(t)
-          + i\bigl(u_0 + \Delta\beta(t)\bigr)\right] e^{i\alpha}.
+   w(t) = \left[\frac{t-t_0}{t_E}+\Delta\tau(t)
+          + i\bigl(u_0+\Delta\beta(t)\bigr)\right]
+          e^{i[\alpha-\theta_L(t)]}.
 
-Pass :math:`w(t)` to the :ref:`source-position functions <source-position-api>`.
-Use floating-point times and keep them within the ephemeris range.
+The light curve evaluates :math:`A(w(t),\rho,s(t),q,u_1)` at each epoch.
+To inspect the geometry directly, set the initial lens-axis angle
+``alpha0`` to zero. The orbital function then returns the rotation
+relative to that axis.
 
-.. autofunction:: set_parallax_ephem
+.. code-block:: python
 
-.. autofunction:: compute_parallax_ephem
+   t0, tE, u0, q, s0, alpha, rho, *orbit = event
+   s, theta, sz = tr.keplerian_orbital_motion(times, s0, 0.0, *orbit, tref=tref)
+   w = tr.source_trajectory(times, t0, tE, u0, alpha, lens_angle=theta)
+   A_lens_only = mj.mag_binary(w, rho, s=s, q=q, u1=0.5)
+
+This last calculation includes only lens motion. The line-of-sight
+separation ``sz`` helps describe the orbit. Only the projected separation
+``s`` enters the lens equation.
+
+.. autofunction:: source_trajectory
+
+.. autofunction:: to_rotating_lens_frame
 
 Lens orbital motion
 -------------------
 
-Here ``alpha0`` is the angle of the **lens axis** in a fixed sky frame.
-In the static light curve, ``alpha`` measures the **source trajectory**
-from that axis. The ``_state`` functions rotate a sky trajectory into the
-lens frame and return it alongside the orbital parameters. If the projected
-separation varies, evaluate each source position with its own ``s_t``.
+The three rates in a circular or Keplerian orbit give the relative
+velocity at the reference epoch. In coordinates aligned with the initial
+binary, the separation and velocity are
 
-.. autofunction:: to_rotating_lens_frame
+.. math::
+
+   \boldsymbol r_0 = s_0(1,0,s_z/s_0),\qquad
+   \boldsymbol v_0 = s_0(w_1,w_2,w_3).
+
+For a circular orbit :math:`\boldsymbol r_0\cdot\boldsymbol v_0=0`
+fixes the line-of-sight separation when :math:`w_3\ne 0`. A Keplerian
+orbit takes this separation and the semimajor axis ratio as inputs.
+Both models propagate the vectors from the reference epoch, so the
+circular limit needs no choice of periastron direction.
 
 .. autofunction:: linear_orbital_motion
 
-.. autofunction:: linear_orbital_motion_state
+.. autofunction:: circular_orbital_motion
 
-.. autofunction:: circular_orbital_motion_3d
+.. autofunction:: keplerian_orbital_motion
 
-.. autofunction:: circular_orbital_motion_3d_state
+Source orbital motion
+---------------------
 
-.. autofunction:: elliptic_orbital_motion_3d
+The straight track already accounts for the primary's position and
+velocity at the reference epoch. For its projected barycentric orbit
+:math:`\boldsymbol r_1(t)`, the extra displacement is
 
-.. autofunction:: elliptic_orbital_motion_3d_state
+.. math::
+
+   \Delta\boldsymbol u_1(t) =
+   \boldsymbol r_1(t)-\boldsymbol r_1(t_\mathrm{ref})
+   -(t-t_\mathrm{ref})\dot{\boldsymbol r}_1(t_\mathrm{ref}).
+
+The code solves :math:`E-e\sin E=M` and uses
+:math:`\dot E=(2\pi/P)/(1-e\cos E)` for the reference velocity.
+
+.. autofunction:: xallarap_offsets
+
+Two luminous sources
+~~~~~~~~~~~~~~~~~~~~
+
+Both stars share the primary's reference track. At the reference epoch
+the primary has zero offset and the secondary retains its separation
+from the primary. The mass ratio sets the two orbital radii. The flux
+ratio sets the weight of each light curve in the observed passband.
+
+.. code-block:: python
+
+   first, second = tr.xallarap_offsets(
+       times, xi=0.023, period=65.0, tref=tref, inclination=0.4,
+       phase=1.1, q_source=0.6,
+   )
+   par = tr.parallax_offsets(times, 0.11, -0.05, projector)
+   primary = curve(event, times, tref=tref, u1=0.5, parallax=par, xallarap=first)
+   event2 = event.at[6].set(0.003)  # radius of the secondary
+   companion = curve(event2, times, tref=tref, u1=0.6, parallax=par, xallarap=second)
+   flux_ratio = 0.2  # unlensed F2 / F1
+   A1, A2 = primary.magnification, companion.magnification
+   A_total = (A1 + flux_ratio * A2) / (1 + flux_ratio)
+   flagged_times = times[(primary.status | companion.status) != 0]
+
+Annual parallax
+---------------
+
+.. autofunction:: set_parallax_ephem
+
+.. autofunction:: parallax_offsets
 
 Ephemerides and projection
----------------------------
+~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. autofunction:: load_builtin_earth_ephemeris
 
@@ -61,10 +178,7 @@ Ephemerides and projection
 .. autofunction:: earth_orbital_parallax_offsets
 
 Keplerian approximation for Earth
-----------------------------------
-
-The Keplerian approximation gives the same two types of offsets using
-a fixed Earth orbit.
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. autofunction:: set_parallax
 
@@ -77,18 +191,3 @@ a fixed Earth orbit.
 .. autofunction:: prepare_projection_basis
 
 .. autofunction:: project_earth_position
-
-JIT aliases
------------
-
-These functions wrap the corresponding routines above in ``jax.jit`` and
-accept the same arguments. For elliptic motion, ``kepler_newton_iter`` is static.
-
-.. py:function:: earth_orbital_parallax_offsets_jit(...)
-                 linear_orbital_motion_jit(...)
-                 linear_orbital_motion_state_jit(...)
-                 circular_orbital_motion_3d_jit(...)
-                 circular_orbital_motion_3d_state_jit(...)
-                 elliptic_orbital_motion_3d_jit(...)
-                 elliptic_orbital_motion_3d_state_jit(...)
-   :nocontentsentry:
