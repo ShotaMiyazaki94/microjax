@@ -12,7 +12,9 @@ from microjax.trajectory import (
     circular_orbital_motion,
     keplerian_orbital_motion,
     linear_orbital_motion,
+    parallax_offsets,
     source_trajectory,
+    xallarap_offsets,
 )
 
 from .cpu import lightcurve as cpu
@@ -21,18 +23,26 @@ from .gpu.config import DEFAULT_BINARY_CONFIG, DEFAULT_TRIPLE_CONFIG
 
 _BINARY = ("t0", "tE", "u0", "q", "s", "alpha", "rho")
 _TRIPLE = _BINARY + ("q3", "s3", "psi")
+_PARALLAX = ("piEN", "piEE")
+_XALLARAP = ("xi", "period", "inclination", "phase", "node", "ecc", "omega")
 
 
-def _ordered_parameters(parameters, names, lens):
-    """Read named inputs in model order, keeping array inputs and JAX tracers intact."""
+def _split_parameters(parameters, names):
+    """Separate optional motions from the fixed-order lens and track parameters."""
+    lens = "triple" if names == _TRIPLE else "binary"
     if isinstance(parameters, Mapping):
         if lens == "triple" and "r3" in parameters:
             raise ValueError(
                 "Use s3 and psi measured from lens 1. Convert midpoint fits with "
                 "microjax.lens_geometry.third_lens_from_midpoint(s, r3, psi_old)."
             )
+        if "q_source" in parameters:
+            raise ValueError("For two luminous sources, use xallarap_offsets with q_source and evaluate each star.")
+        parallax_params = {key: parameters[key] for key in _PARALLAX if key in parameters}
+        source_orbit = {key: parameters[key] for key in _XALLARAP if key in parameters}
         missing = [name for name in names if name not in parameters]
-        extra = [name for name in parameters if name not in names]
+        allowed = names + _PARALLAX + _XALLARAP
+        extra = [name for name in parameters if name not in allowed]
         problems = []
         if missing:
             problems.append(f"missing {missing}")
@@ -40,10 +50,33 @@ def _ordered_parameters(parameters, names, lens):
             problems.append(f"unexpected {extra}")
         if problems:
             raise ValueError(f"Invalid {lens} parameters: {', '.join(problems)}. Expected {names}")
-        return tuple(parameters[name] for name in names)
+        return tuple(parameters[name] for name in names), parallax_params, source_orbit
     if len(parameters) != len(names):
         raise ValueError(f"Expected {len(names)} {lens} parameters {names}, got {len(parameters)}")
-    return parameters
+    return tuple(parameters), {}, {}
+
+
+def _lightcurve_inputs(parameters, times, names, tref, observer, parallax, xallarap):
+    """Resolve each motion once, keeping the observer's reference epoch fixed."""
+    values, parallax_params, source_orbit = _split_parameters(parameters, names)
+    if tref is None:
+        tref = values[0]  # t0
+
+    if parallax_params or observer is not None:
+        if parallax is not None:
+            raise ValueError("Pass either piEN, piEE and observer or precomputed parallax offsets.")
+        if len(parallax_params) != len(_PARALLAX) or observer is None:
+            raise ValueError("Annual parallax requires piEN and piEE in the parameter dictionary and an observer.")
+        parallax = parallax_offsets(times, projector=observer, **parallax_params)
+
+    if source_orbit:
+        if xallarap is not None:
+            raise ValueError("Pass either source orbit parameters or precomputed xallarap offsets.")
+        if "xi" not in source_orbit or "period" not in source_orbit:
+            raise ValueError("Xallarap requires xi and period in the parameter dictionary.")
+        xallarap = xallarap_offsets(times, tref=tref, **source_orbit)
+
+    return values, tref, parallax, xallarap
 
 
 def _bind_solver(backend, config, return_info, cpu, gpu, default_config):
@@ -151,19 +184,27 @@ def _binary_lightcurve(name, orbit, extra_names, backend, config, return_info):
     mag = make_mag_binary(backend=backend, config=config, return_info=return_info)
     names = _BINARY + extra_names
 
-    def lightcurve(parameters, times, *, u1=0.0, tref=None, parallax=None, xallarap=None):
+    def lightcurve(parameters, times, *, u1=0.0, tref=None, observer=None, parallax=None, xallarap=None):
         """Return the binary magnification at each observation time.
 
         Pass a dictionary or a vector ordered as {parameters}.
-        Use radians for alpha. The orbital reference epoch defaults to t0.
-        Set u1 for linear limb darkening. Optional parallax and
-        xallarap offsets are pairs of displacements along and across the track.
+        Use radians for alpha. Set u1 for linear limb darkening.
+
+        For annual parallax, add piEN and piEE to the dictionary and pass
+        observer=earth_observer(...). For source motion, add xi and period,
+        optionally inclination, phase, node, ecc and omega. Lens and source
+        orbits use tref (default t0). The observer has its own fixed epoch.
+        You can also pass precomputed (delta_tau, delta_beta) pairs through
+        parallax or xallarap for either input format.
         """
-        t0, tE, u0, q, s, alpha, rho, *orbit_params = _ordered_parameters(parameters, names, "binary")
+        values, tref, parallax, xallarap = _lightcurve_inputs(
+            parameters, times, names, tref, observer, parallax, xallarap
+        )
+        t0, tE, u0, q, s, alpha, rho, *orbit_params = values
         lens_angle = 0.0
         if orbit is not None:
             # Set the lens axis to zero at tref so lens_angle is its rotation since then.
-            s, lens_angle, *_ = orbit(times, s, 0.0, *orbit_params, tref=t0 if tref is None else tref)
+            s, lens_angle, *_ = orbit(times, s, 0.0, *orbit_params, tref=tref)
         w = source_trajectory(times, t0, tE, u0, alpha, parallax=parallax, xallarap=xallarap, lens_angle=lens_angle)
         return mag(w, rho, s=s, q=q, u1=u1)
 
@@ -184,10 +225,9 @@ def make_binary_lightcurve(*, backend="cpu", config=None, return_info=False):
     set the track in the binary centre-of-mass frame. Without offsets the position is
     ``w = ((times - t0) / tE + 1j*u0) * exp(1j*alpha)``.
 
-    Pass optional ``parallax`` and ``xallarap`` pairs from
-    :func:`~microjax.trajectory.parallax_offsets` and
-    :func:`~microjax.trajectory.xallarap_offsets` to the returned function.
-    Each pair shifts one source along and across the track before rotation.
+    All models accept annual parallax and source motion as in
+    :func:`~microjax.binary_lightcurve`. Both shift the source along
+    and across the track before rotation.
 
     The lens parameters and linear limb-darkening coefficient ``u1`` follow
     :func:`mag_binary`. Backend and status options follow :func:`make_mag_binary`.
@@ -254,7 +294,7 @@ def make_keplerian_binary_lightcurve(*, backend="cpu", config=None, return_info=
 
 
 def make_triple_lightcurve(*, backend="cpu", config=None, return_info=False):
-    """Create ``lightcurve(parameters, times, *, u1=0.0)`` for a static triple.
+    """Create a light curve for a static triple with optional parallax and xallarap.
 
     Pass a dictionary or a vector ordered as
     ``[t0, tE, u0, q, s, alpha, rho, q3, s3, psi]``. The trajectory
@@ -268,17 +308,24 @@ def make_triple_lightcurve(*, backend="cpu", config=None, return_info=False):
     """
     mag = make_mag_triple(backend=backend, config=config, return_info=return_info)
 
-    def triple_lightcurve(parameters, times, *, u1=0.0):
+    def triple_lightcurve(parameters, times, *, u1=0.0, tref=None, observer=None, parallax=None, xallarap=None):
         """Evaluate a static triple at the observation times.
 
         Pass a dictionary or a vector in the order
         ``[t0, tE, u0, q, s, alpha, rho, q3, s3, psi]``. Both angles are in
         radians. Measure s3 and psi from lens 1. Each time gives one
         magnification and, if requested at creation, a CPU status flag.
+
+        Add piEN and piEE with an observer for annual parallax, or xi and
+        period for source motion at tref (default t0). All optional source
+        orbit parameters and offset pairs follow ``binary_lightcurve``.
         """
-        t0, tE, u0, q, s, alpha, rho, q3, s3, psi = _ordered_parameters(parameters, _TRIPLE, "triple")
+        values, _, parallax, xallarap = _lightcurve_inputs(
+            parameters, times, _TRIPLE, tref, observer, parallax, xallarap
+        )
+        t0, tE, u0, q, s, alpha, rho, q3, s3, psi = values
         return mag(
-            source_trajectory(times, t0, tE, u0, alpha),
+            source_trajectory(times, t0, tE, u0, alpha, parallax=parallax, xallarap=xallarap),
             rho,
             s=s,
             q=q,

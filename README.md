@@ -32,9 +32,11 @@ params = dict(t0=0.0, tE=10.0, u0=0.1, q=0.001, s=1.0,
 A = mj.binary_lightcurve(params, times, u1=0.5)
 ```
 
-Use `mj.keplerian_binary_lightcurve` for a binary in a Keplerian orbit
-or `mj.triple_lightcurve` for a static triple. If you already know the
-source positions, use `mj.mag_binary` or `mj.mag_triple`.
+The [binary motion example](example/cpu/binary_motion.py) adds annual
+parallax and a Keplerian lens orbit to a longer event. All binary and
+triple light curves also accept source orbital motion (xallarap) through
+`xi` and `period`. For known source positions, use `mj.mag_binary` or
+`mj.mag_triple`.
 
 ## License
 

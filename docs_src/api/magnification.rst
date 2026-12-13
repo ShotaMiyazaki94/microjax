@@ -59,10 +59,14 @@ defaults to zero.
      - ``triple_lightcurve``
      - ``q3, s3, psi``
 
-The four binary models accept ``parallax`` and ``xallarap`` offsets
-independently. For a moving binary, ``tref`` sets the reference epoch
-of the orbit and defaults to ``t0``. See :doc:`trajectory` for a
-Keplerian example. For a triple, measure ``s3`` and ``psi`` from lens 1.
+All five models accept :ref:`parallax and xallarap
+<a-moving-binary-with-parallax-and-xallarap>`, together or separately.
+For annual parallax, add ``piEN`` and ``piEE`` to the dictionary and
+pass an :func:`observer <microjax.earth_observer>`. For xallarap,
+add ``xi`` and ``period``. The lens and source orbits use ``tref``
+(default ``t0``) as their reference epoch.
+
+For a triple, measure ``s3`` and ``psi`` from lens 1.
 :ref:`Convert saved midpoint fits <triple-midpoint-migration>` before use.
 
 .. list-table::
@@ -87,13 +91,17 @@ Parameter vectors and derivatives
 
 For an array, use the order in ``parameter_names``. Every model
 starts with ``t0, tE, u0, q, s, alpha, rho`` and appends the extra
-parameters in the table above.
+parameters in the table above. This fixed order excludes parallax
+and xallarap. Keep the dictionary when fitting those parameters.
 
 .. code-block:: python
 
    names = mj.binary_lightcurve.parameter_names
    vector = jnp.array([parameters[key] for key in names])
    A = mj.binary_lightcurve(vector, times, u1=0.5)
+
+With either input format, you can supply precomputed offsets through
+``parallax=`` or ``xallarap=``. Supply each effect only once.
 
 Use floating-point values for every parameter you differentiate.
 With a vector, :doc:`jax.jacfwd <../autodiff>` gives one column per

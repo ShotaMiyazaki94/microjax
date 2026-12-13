@@ -6,8 +6,12 @@ This release introduces a new API for binary- and triple-lens modeling.
 
 - Call `binary_lightcurve(parameters, times, u1=...)` or `triple_lightcurve`
   for a static lens. For a moving binary use `linear_binary_lightcurve`,
-  `circular_binary_lightcurve` or `keplerian_binary_lightcurve`. All four
-  binary models accept `parallax` and `xallarap` offsets independently.
+  `circular_binary_lightcurve` or `keplerian_binary_lightcurve`.
+- All five models accept annual parallax and xallarap. For parallax, add
+  `piEN` and `piEE` to the parameter dictionary and pass an `earth_observer`.
+  For xallarap, add `xi` and `period` with optional `inclination`, `phase`,
+  `node`, `ecc` and `omega`. Precomputed `parallax` and `xallarap` offsets
+  still work with dictionaries and vectors.
 - Pass a dictionary to get derivatives by name with `jax.jacfwd`. For an
   array, `parameter_names` gives the input and Jacobian column order.
   Binary parameters are `[t0, tE, u0, q, s, alpha, rho]`. Triples append

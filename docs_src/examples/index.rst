@@ -25,6 +25,24 @@ Read down the panels at the short feature before the peak. Changing
 ``t0`` shifts the feature in time, while changing ``rho`` alters its width
 and height. Each lower panel shows one column of the Jacobian.
 
+Parallax and lens orbital motion
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: sh
+
+   python example/cpu/binary_motion.py
+
+.. figure:: ../_static/binary_motion.png
+   :alt: Three predictions for a long binary event with distinct peaks before and after the reference epoch.
+   :width: 100%
+
+   The :ref:`three models <binary-motion-example>` share the same
+   reference geometry. The differences away from day zero show the
+   effects of annual parallax and Keplerian lens orbital motion (LOM).
+
+The :download:`comparison script <../../example/cpu/binary_motion.py>`
+writes ``results/cpu/example/binary_motion.png``.
+
 .. _triple-example:
 
 Triple lens

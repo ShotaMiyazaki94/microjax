@@ -3,18 +3,19 @@ Trajectories
 
 .. py:module:: microjax.trajectory
 
-Three motions enter a binary light curve. Earth's motion (parallax) and
-the source's orbit (xallarap) shift the source along and across its track.
-The lens orbit changes the separation and turns the lens axis. See
+Earth's motion (parallax) and the source's orbit (xallarap) shift the
+source along and across its track for both binary and triple lenses.
+In a moving binary, the lens orbit also changes the separation and
+turns the lens axis. See
 :doc:`../coordinates` for the sign of ``u0``, the definition of ``alpha``
 and the :ref:`conversion to VBMicrolensing <vbm-coordinates>`.
 
 A Keplerian binary
 ------------------
 
-For a Keplerian lens, add five orbital parameters to the seven
-:doc:`binary parameters <magnification>`. The separation and lens
-orientation refer to ``tref``. Times are in days relative to JD 2450000.
+Take the :ref:`longer binary event <binary-motion-example>` and first
+include only the lens orbit. The separation and lens orientation
+refer to ``tref``. Dates here are in HJD minus 2450000.
 
 .. code-block:: python
 
@@ -26,40 +27,59 @@ orientation refer to ``tref``. Times are in days relative to JD 2450000.
    from microjax import trajectory as tr
 
    tref = 8400.0
-   times = tref + jnp.linspace(-45.0, 45.0, 181)
-   track = dict(t0=tref, tE=45.0, u0=0.1, alpha=0.2)
-   orbit = dict(w1=0.01, w2=0.02, w3=0.01, szs=0.25, ar=0.9)
-   parameters = dict(**track, **orbit, q=0.15, s=1.15, rho=0.005)
-   A_lens_only = mj.keplerian_binary_lightcurve(parameters, times, u1=0.5)
+   times = tref + jnp.linspace(-80.0, 80.0, 801)
+   track = dict(t0=tref, tE=100.0, u0=0.28, alpha=1.6)
+   orbit = dict(w1=0.001, w2=0.002, w3=0.001, szs=0.3, ar=1.1)
+   parameters = dict(**track, **orbit, q=0.3, s=1.2, rho=0.003)
+   curve = mj.keplerian_binary_lightcurve
+   A_lens_only = curve(parameters, times, u1=0.5, tref=tref)
 
 .. _a-moving-binary-with-parallax-and-xallarap:
 
 Adding parallax and xallarap
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Build the Earth projection once per event. Compute the two offsets
-inside the model so that JAX can differentiate with respect to the
-parallax components and source orbit.
+For **annual parallax**, prepare the observer once per event using
+the sky coordinates in degrees. Add the north and east components
+of the microlens parallax vector to the fit.
 
 .. code-block:: python
 
-   projector = tr.set_parallax_ephem(tref, RA=270.0, Dec=-30.0)
+   observer = mj.earth_observer(RA=270.0, Dec=-30.0, tref=tref)
+   sky = dict(parameters, piEN=0.15, piEE=0.22)
+   A = curve(sky, times, u1=0.5, observer=observer, tref=tref)
 
-   @jax.jit
-   def model(parameters, times, piEN, piEE, xi):
-       parallax = tr.parallax_offsets(times, piEN, piEE, projector)
-       xallarap = tr.xallarap_offsets(
-           times, xi=xi, period=65.0, tref=tref, inclination=0.4, phase=1.1,
-       )
-       return mj.keplerian_binary_lightcurve(
-           parameters, times, tref=tref, u1=0.5,
-           parallax=parallax, xallarap=xallarap,
-       )
+For **xallarap**, add the source's barycentric semimajor axis ``xi``
+in Einstein radii and its ``period`` in days. By default the orbit
+is circular and face-on. The optional angles ``inclination``, ``phase``,
+``node`` and ``omega`` are in radians. Set ``ecc`` for an eccentric
+orbit. See :func:`xallarap_offsets` for the angle conventions.
 
-   A = model(parameters, times, piEN=0.11, piEE=-0.05, xi=0.023)
+.. code-block:: python
 
-All four binary models accept ``parallax`` and ``xallarap`` independently.
-For numerical diagnostics see :ref:`CPU result and status <cpu-status>`.
+   source = dict(xi=0.012, period=90.0, inclination=0.4, phase=1.1)
+   both = dict(sky, **source)
+   A_both = curve(both, times, u1=0.5, observer=observer, tref=tref)
+
+   # The same source orbit without annual parallax
+   A_xal = curve(dict(parameters, **source), times, u1=0.5, tref=tref)
+
+The observer fixes the parallax epoch. The light curve's ``tref`` sets
+the reference epoch of both orbits. Pass it explicitly when fitting
+``t0`` to keep that epoch fixed as ``t0`` varies.
+
+The :doc:`Jacobian <../autodiff>` includes derivatives for every
+parameter in ``both``. The observer and reference epoch stay fixed.
+
+.. code-block:: python
+
+   jac = jax.jacfwd(curve)(both, times, u1=0.5, observer=observer, tref=tref)
+   dA_dpiEN = jac["piEN"]
+   dA_dxi = jac["xi"]
+
+All five :doc:`light curves <magnification>` accept these same parameters.
+For a custom trajectory, pass ``parallax=`` or ``xallarap=`` as a pair
+of offsets instead of the corresponding dictionary entries.
 
 From offsets to source positions
 ---------------------------------
@@ -142,6 +162,7 @@ The code solves :math:`E-e\sin E=M` and uses
 Two luminous sources
 ~~~~~~~~~~~~~~~~~~~~
 
+For two luminous sources, calculate the two offset pairs explicitly.
 Both stars share the primary's reference track. At the reference epoch
 the primary has zero offset and the secondary retains its separation
 from the primary. The mass ratio sets the two orbital radii. The flux
@@ -149,25 +170,28 @@ ratio sets the weight of each light curve in the observed passband.
 
 .. code-block:: python
 
-   primary_offset, secondary_offset = tr.xallarap_offsets(
-       times, xi=0.023, period=65.0, tref=tref, inclination=0.4,
-       phase=1.1, q_source=0.6,
+   first, second = tr.xallarap_offsets(
+       times, **source, tref=tref, q_source=0.6,
    )
-   parallax = tr.parallax_offsets(times, 0.11, -0.05, projector)
-   secondary_params = dict(parameters, rho=0.003)
-   primary = mj.keplerian_binary_lightcurve(
-       parameters, times, tref=tref, u1=0.5,
-       parallax=parallax, xallarap=primary_offset,
+   primary = curve(
+       sky, times, u1=0.5, observer=observer, xallarap=first, tref=tref,
    )
-   secondary = mj.keplerian_binary_lightcurve(
-       secondary_params, times, tref=tref, u1=0.6,
-       parallax=parallax, xallarap=secondary_offset,
+   secondary = curve(
+       dict(sky, rho=0.002), times, u1=0.6, observer=observer,
+       xallarap=second, tref=tref,
    )
    flux_ratio = 0.2  # unlensed F2 / F1
    A_total = (primary + flux_ratio * secondary) / (1 + flux_ratio)
 
 Annual parallax
 ---------------
+
+.. py:function:: earth_observer
+   :module: microjax
+   :no-typesetting:
+
+``mj.earth_observer`` is the public shortcut for
+:func:`set_parallax_ephem`. Both return the same type of projector.
 
 .. autofunction:: set_parallax_ephem
 

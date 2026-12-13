@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import microjax as mj
+from microjax import trajectory as tr
 from microjax._magnification.cpu import lightcurve as cpu_lightcurve
 from microjax._magnification.gpu import lightcurve as gpu_lightcurve
 
@@ -86,12 +87,13 @@ def test_named_lightcurves_preserve_vector_order(model, extra):
     np.testing.assert_allclose(model(shuffled, times, u1=0.5), model(vector, times, u1=0.5), rtol=1e-10)
 
 
-def test_named_jacobian_matches_vector_columns(monkeypatch):
-    # Isolate the parameter interface from the expensive image integral.
-    def mag(w, rho, *, s, q, u1):
-        return mj.CpuMagnificationResult(w.real + 2 * w.imag + s * q + rho, jnp.zeros(w.shape, dtype=int))
+def _mock_magnification(w, rho, *, s, q, **kwargs):
+    """Expose both components of the trajectory without the expensive image integral."""
+    return mj.CpuMagnificationResult(w.real + 2 * w.imag + s * q + rho, jnp.zeros(w.shape, dtype=int))
 
-    monkeypatch.setattr(cpu_lightcurve, "mag_binary", mag)
+
+def test_named_jacobian_matches_vector_columns(monkeypatch):
+    monkeypatch.setattr(cpu_lightcurve, "mag_binary", _mock_magnification)
     model = mj.make_keplerian_binary_lightcurve()
     p = jnp.array([0.0, 30.0, 0.1, 0.03, 1.1, 0.7, 0.01, 0.01, 0.02, 0.01, 0.25, 0.9])
     times = jnp.array([-3.0, 1.0])
@@ -99,6 +101,51 @@ def test_named_jacobian_matches_vector_columns(monkeypatch):
     named = derivative(dict(zip(model.parameter_names, p)), times)
     columns = jnp.column_stack([named[name] for name in model.parameter_names])
     np.testing.assert_allclose(columns, derivative(p, times), rtol=1e-12, atol=1e-13)
+
+
+def test_keplerian_named_motion_matches_explicit_offsets_and_derivatives(monkeypatch):
+    monkeypatch.setattr(cpu_lightcurve, "mag_binary", _mock_magnification)
+    curve = mj.make_keplerian_binary_lightcurve()
+    lens = dict(t0=8402.0, tE=45.0, u0=0.1, q=0.15, s=1.15, alpha=0.2, rho=0.005)
+    lens.update(w1=0.01, w2=0.02, w3=0.01, szs=0.25, ar=0.9)
+    source = dict(xi=0.023, period=65.0, inclination=0.4, phase=1.1, node=-0.3, ecc=0.2, omega=0.7)
+    motion = dict(source, piEN=0.11, piEE=-0.05)
+    times = jnp.array([8387.0, 8400.0, 8424.0])
+    tref = 8400.0
+    observer = mj.earth_observer(RA=270.0, Dec=-30.0, tref=tref)
+
+    def named(p):
+        return curve({**lens, **p}, times, observer=observer, tref=tref)
+
+    def explicit(p):
+        parallax = tr.parallax_offsets(times, p["piEN"], p["piEE"], observer)
+        xallarap = tr.xallarap_offsets(times, tref=tref, **{key: p[key] for key in source})
+        return curve(lens, times, parallax=parallax, xallarap=xallarap, tref=tref)
+
+    np.testing.assert_allclose(jax.jit(named)(motion), explicit(motion), rtol=1e-11, atol=1e-12)
+    actual = jax.jit(jax.jacfwd(named))(motion)
+    expected = jax.jacfwd(explicit)(motion)
+    for key in motion:
+        np.testing.assert_allclose(actual[key], expected[key], rtol=1e-11, atol=1e-12, err_msg=key)
+
+
+def test_triple_named_motion_and_explicit_offsets_use_the_same_track(monkeypatch):
+    monkeypatch.setattr(cpu_lightcurve, "mag_triple", _mock_magnification)
+    curve = mj.make_triple_lightcurve()
+    times = jnp.array([8390.0, 8402.0, 8425.0])
+    lens = dict(t0=8402.0, tE=45.0, u0=0.1, q=0.15, s=1.15, alpha=0.2, rho=0.005, q3=0.01, s3=1.2, psi=0.7)
+    observer = mj.earth_observer(RA=270.0, Dec=-30.0, tref=8400.0)
+    parallax = tr.parallax_offsets(times, 0.11, -0.05, observer)
+    xallarap = tr.xallarap_offsets(times, xi=0.023, period=65.0, tref=lens["t0"])
+    sky = dict(piEN=0.11, piEE=-0.05)
+    source = dict(xi=0.023, period=65.0)
+
+    for params, par, xal in [(sky, parallax, None), (source, None, xallarap), ({**sky, **source}, parallax, xallarap)]:
+        w = tr.source_trajectory(times, 8402.0, 45.0, 0.1, 0.2, parallax=par, xallarap=xal)
+        expected = _mock_magnification(w, **lens).magnification
+        named = curve({**lens, **params}, times, observer=observer if par is not None else None)
+        np.testing.assert_allclose(named, expected, rtol=1e-12)
+        np.testing.assert_allclose(curve(lens, times, parallax=par, xallarap=xal), expected, rtol=1e-12)
 
 
 def test_unknown_parameter_names_and_old_triple_coordinates():
@@ -112,6 +159,27 @@ def test_unknown_parameter_names_and_old_triple_coordinates():
         mj.triple_lightcurve(dict(params, q3=0.01, r3=0.7, psi=0.5), times)
     with pytest.raises(ValueError, match="Expected 10 triple parameters"):
         mj.triple_lightcurve(jnp.ones(9), times)
+
+
+def test_motion_inputs_require_complete_parameters_and_one_specification_per_effect():
+    lens = dict(t0=8400.0, tE=30.0, u0=0.1, q=0.03, s=1.1, alpha=0.7, rho=0.01)
+    times = jnp.array([8400.0])
+    observer = mj.earth_observer(RA=270.0, Dec=-30.0, tref=8400.0)
+    par = dict(lens, piEN=0.0, piEE=0.0)
+    with pytest.raises(ValueError, match="observer"):
+        mj.binary_lightcurve(par, times)
+    for extra in [{}, dict(piEN=0.0), dict(piEE=0.0)]:
+        with pytest.raises(ValueError, match="piEN and piEE"):
+            mj.binary_lightcurve(dict(lens, **extra), times, observer=observer)
+    for extra in [dict(xi=0.0), dict(period=30.0), dict(phase=1.0)]:
+        with pytest.raises(ValueError, match="xi and period"):
+            mj.binary_lightcurve(dict(lens, **extra), times)
+    with pytest.raises(ValueError, match="precomputed parallax"):
+        mj.binary_lightcurve(par, times, observer=observer, parallax=(0.0, 0.0))
+    with pytest.raises(ValueError, match="precomputed xallarap"):
+        mj.binary_lightcurve(dict(lens, xi=0.0, period=30.0), times, xallarap=(0.0, 0.0))
+    with pytest.raises(ValueError, match="xallarap_offsets"):
+        mj.binary_lightcurve(dict(lens, q_source=0.5), times)
 
 
 @pytest.mark.parametrize(
