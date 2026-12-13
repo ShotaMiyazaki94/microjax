@@ -22,6 +22,13 @@ This release introduces a new API for binary- and triple-lens modeling.
 - Added a CPU HMC injection–recovery example with local-fit initialization,
   Gaussian flux marginalization, and joint event/flux posterior plots.
 - Stabilized the Gaussian flux likelihood for nearly constant magnification.
+- `microjax.utils` now exports only `match_points`. Use masked `jax.numpy`
+  operations in place of `first_nonzero`, `last_nonzero`, `first_zero`,
+  `min_zero_avoiding`, `max_zero_avoiding` and `sparse_argsort`.
+  To replace `mean_zero_avoiding` while keeping the all-zero result,
+  use `jnp.where(jnp.all(x == 0), 0.0, jnp.nanmean(x, where=x != 0))`.
+  For `trapz_zero_avoiding`, apply `jax.scipy.integrate.trapezoid` to the
+  valid samples.
 - Removed the old dense-grid, retry, and contour implementations and their
   separate APIs. Numerical internals now live under `microjax._magnification`.
   CPU and GPU implementations have sibling `cpu/` and `gpu/` packages, with

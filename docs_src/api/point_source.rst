@@ -20,3 +20,13 @@ convert it to this frame. The secondary is at ``+a`` and the primary at
 .. autofunction:: microjax.point_source.lens_eq
 
 .. autofunction:: microjax.point_source.lens_eq_det_jac
+
+Tracking critical curves
+------------------------
+
+``critical_and_caustic_curves`` uses the following function to connect
+roots at successive sampling angles.
+
+.. py:module:: microjax.utils
+
+.. autofunction:: match_points

@@ -22,4 +22,3 @@ Lower-level routines
 
    api/multipole
    api/poly_solver
-   api/utils
