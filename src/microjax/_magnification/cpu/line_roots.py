@@ -1,4 +1,9 @@
-"""Physical lens-boundary line roots in a locally centered coordinate."""
+"""Find where a line in the image plane crosses the lensed source limb.
+
+Fixing a strip coordinate or a polar angle leaves one real unknown ``t``
+in ``z = offset + t * direction``. At a crossing the lens map sends ``z``
+to the source limb. The physical roots delimit the integration intervals.
+"""
 
 from __future__ import annotations
 
@@ -15,7 +20,12 @@ Array = jnp.ndarray
 
 
 def line_level_set_coefficients(offset, direction, w_center, rho, *, lens):
-    """Return the real degree ``2*N+2`` source-disc polynomial on one line."""
+    """Return normalised real coefficients in descending powers of ``t``.
+
+    Write ``lens_map(z) - w_center = N(t) / D(t)``. Clearing the denominators
+    in the limb condition gives ``|N|^2 - rho^2 |D|^2 = 0``, a polynomial of
+    degree six for a binary lens and eight for a triple.
+    """
 
     w_center = jnp.asarray(w_center)
     offset = jnp.asarray(offset, dtype=w_center.dtype)
@@ -34,7 +44,13 @@ def line_level_set_coefficients(offset, direction, w_center, rho, *, lens):
 
 
 def _local_line_polynomial(offset, direction, w_center, rho, lens):
-    """Form coefficients locally instead of translating rounded monomials."""
+    """Centre each line before forming powers to limit cancellation.
+
+    Project the binary deflection zero onto the line. For a triple, choose
+    the lens with the smallest sum of squared distance to the line and
+    squared Einstein radius. Return one coefficient row per flattened line
+    and the shift in ``t`` with the original broadcast shape.
+    """
     offset, direction = jnp.broadcast_arrays(offset, direction)
     direction_norm = jnp.real(direction * jnp.conj(direction))
     if lens.positions.shape[0] == 2:
@@ -77,18 +93,27 @@ def _companion_roots(coefficients: Array) -> Array:
 
 @_companion_roots.defjvp
 def _companion_roots_jvp(primals, tangents):
+    """Differentiate each simple polynomial root via ``dz = -dP(z) / P'(z)``."""
     return _root_jvp(_companion_roots, primals, tangents)
 
 
 def line_level_set_roots(offset, direction, w_center, rho, *, lens):
-    """Return all real/complex intersections in the original line coordinate."""
+    """Restore the original line coordinate for every polynomial root.
+
+    The last axis contains all six or eight roots, including complex roots.
+    Only real roots can locate physical crossings.
+    """
     coefficients, center = _local_line_polynomial(offset, direction, w_center, rho, lens)
     roots = jax.vmap(_companion_roots)(coefficients)
     return roots.reshape(center.shape + (coefficients.shape[-1] - 1,)) + center[..., None]
 
 
 def paired_intervals(coordinates, valid):
-    """Pair consecutive crossings on the full line, which starts and ends outside the images."""
+    """Pair sorted entries and exits along a full line starting outside the images.
+
+    Return lower and upper bounds along the last axis. Incomplete or unused
+    pairs have zero width.
+    """
     ordered = jnp.sort(jnp.where(valid, coordinates, jnp.inf), axis=-1)
     lower, upper = ordered[..., ::2], ordered[..., 1::2]
     complete = jnp.isfinite(upper)
@@ -96,7 +121,7 @@ def paired_intervals(coordinates, valid):
 
 
 def _safe_physical_line_radii(radius, real, offset, direction, w_center, rho, lens):
-    """Keep unused complex-root lanes away from real-axis lens poles."""
+    """Place unused coordinates far from lens poles before evaluating the lens map."""
     offset, direction = jnp.broadcast_arrays(offset, direction)
     far = (
         4 + jnp.abs(offset) + jnp.abs(lens.s) + jnp.max(jnp.abs(lens.positions)) + jnp.abs(w_center) + jnp.abs(rho)
@@ -105,7 +130,12 @@ def _safe_physical_line_radii(radius, real, offset, direction, w_center, rho, le
 
 
 def _physical_line_level_and_slope(radius, offset, direction, w_center, rho, lens):
-    """Evaluate the unexpanded lens constraint and its line derivative."""
+    """Evaluate ``H = |lens_map(z) - w_center|^2 - rho^2`` and ``dH/dt``.
+
+    Here ``radius`` is the signed line coordinate ``t``, including on a strip.
+    Evaluate the lens map directly to avoid cancellation in the expanded
+    polynomial.
+    """
     offset, direction = jnp.broadcast_arrays(offset, direction)
     image = offset[..., None] + radius * direction[..., None]
     delta = lens_map(image, lens) - w_center
@@ -116,7 +146,12 @@ def _physical_line_level_and_slope(radius, offset, direction, w_center, rho, len
 
 
 def physical_line_level_set_roots(offset, direction, w_center, rho, lens):
-    """Refine real roots against the lens map and leave the complex roots unchanged."""
+    """Try one Newton correction to each real root using the original lens map.
+
+    Accept a step only if the residual does not grow and the step stays
+    within a quarter of the gap to the nearest other real root. This keeps
+    close entry and exit points separate. Complex roots pass through unchanged.
+    """
     roots = line_level_set_roots(offset, direction, w_center, rho, lens=lens)
     real = roots.imag == 0
     pairs = real[..., :, None] & real[..., None, :] & ~jnp.eye(roots.shape[-1], dtype=bool)
@@ -143,7 +178,11 @@ def physical_line_level_set_roots(offset, direction, w_center, rho, lens):
 
 @jax.custom_jvp
 def real_crossings(offset, direction, w_center, rho, lens):
-    """Return line coordinates and the real and finite masks used by the integral."""
+    """Return signed line coordinates and separate masks for real and finite roots.
+
+    Non-real roots have placeholder coordinate zero. Callers combine the
+    masks before pairing the crossings.
+    """
     roots = physical_line_level_set_roots(offset, direction, w_center, rho, lens)
     real = roots.imag == 0
     return jnp.where(real, roots.real, 0.0), real, jnp.isfinite(roots)
@@ -151,6 +190,11 @@ def real_crossings(offset, direction, w_center, rho, lens):
 
 @real_crossings.defjvp
 def _real_crossings_jvp(primals, tangents):
+    """Follow simple crossings by implicit differentiation of ``H(t, p) = 0``.
+
+    The motion is ``dt = -dH / (dH/dt)`` with the numerator evaluated at fixed
+    ``t``. This requires a nonzero slope and a locally unchanged root mask.
+    """
     # Re-enter the solve so higher derivatives include the motion of the crossings.
     coordinates, real, finite = real_crossings(*primals)
     active = real & finite

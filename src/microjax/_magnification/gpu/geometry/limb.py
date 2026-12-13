@@ -1,8 +1,7 @@
-"""Trace the circular source limb into fixed-shape image branches.
+"""Solve the lens equation at equally spaced points on a circular source limb.
 
-This module performs the point-source solves used to discover finite-source
-image support.  It returns ``(image_slot, limb_phase)`` arrays; chart selection,
-topology construction, and area integration belong to higher layers.
+Each angle is solved independently. The resulting image positions and
+validity masks are the input to branch tracking and radial integration.
 """
 
 from typing import Tuple
@@ -26,15 +25,13 @@ def _polish_binary_limb_images(
     a: Array,
     e1: Array,
 ) -> Tuple[Array, Array]:
-    """Polish near-physical binary roots before constructing limb topology.
+    """Recover missing binary images near the lens-equation residual cutoff.
 
-    The degree-five polynomial can leave the small planetary image with a
-    lens-equation residual just above the historical ``1e-6`` mask threshold.
-    Alternating that true third image on and off creates hundreds of false
-    radial phases.  Two fixed real-Newton steps use the exact binary lens
-    Jacobian and accept only residual-decreasing updates.  Roots farther than
-    ``1e-4`` from the lens equation are not moved, preventing the two algebraic
-    non-images from being pulled into an unrelated physical solution.
+    If any limb sample has fewer than three physical images, use the results
+    of two Newton steps in the midpoint frame. Only roots with an initial
+    residual below ``1e-4`` may move, and each step must reduce the residual.
+    Recheck the ``1e-6`` cutoff so that a faint planetary image can remain
+    on the same branch across adjacent samples.
     """
 
     needs_repair = jnp.any(jnp.sum(mask, axis=0) < 3)
@@ -90,12 +87,11 @@ def _polish_triple_limb_images(
     r3: Array,
     psi: Array,
 ) -> Tuple[Array, Array]:
-    """Polish degree-ten roots with the exact triple-lens Jacobian.
+    """Refine the physical triple-lens images in the midpoint frame.
 
-    Only roots already classified as physical are refined.  A triple-lens
-    polynomial also contains ghost roots; allowing those roots into the Newton
-    basin can collapse several slots onto one physical image and corrupt limb
-    topology.
+    Apply two Newton steps with the lens Jacobian and recheck the residual
+    mask. Refining the other degree-ten roots could send several of them
+    to the same physical image and corrupt the limb trace.
     """
 
     lens_params = {"a": a, "e1": e1, "e2": e2, "r3": r3, "psi": psi}
@@ -146,11 +142,12 @@ def calc_source_limb(
     nlenses: int = 2,
     **_params,
 ) -> Tuple[Array, Array]:
-    """Map uniformly sampled source-limb points to image plane and mask real images.
+    """Return image positions and a physical-image mask along a circular limb.
 
-    Returns
-    - image_limb: (nimg, Nlimb) complex array of images shifted back to the lens frame.
-    - mask: boolean array indicating which images are real at each limb angle.
+    ``w_center`` and the returned images use the centre of mass of the first
+    two lenses as the origin. Both arrays have shape ``(n_roots, Nlimb)``,
+    with five root slots for a binary lens or ten for a triple. The angles
+    include both zero and ``2π``. Root order can change between samples.
     """
     w_limb = w_center + jnp.asarray(
         rho * jnp.exp(1.0j * jnp.linspace(0.0, 2 * jnp.pi, Nlimb)),

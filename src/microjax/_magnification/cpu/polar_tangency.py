@@ -1,4 +1,9 @@
-"""Locate the angular extrema of traced images and differentiate their tangency equations."""
+"""Locate rays tangent to images of the source limb.
+
+At a tangency two radial crossings coincide. Their separation can grow
+as the square root of angular distance from the tangent ray. Placing
+an angular cell boundary there helps resolve a narrow image.
+"""
 
 from __future__ import annotations
 
@@ -12,7 +17,11 @@ Array = jnp.ndarray
 
 
 def angular_candidates(trace: LimbTrace):
-    """Find turns and branch ends before selecting a fixed-size list for refinement."""
+    """Mark angular turns and branch ends on the physical image trace.
+
+    Return the candidate mask, available capacity and signed angular
+    increments in radians before and after each sample.
+    """
     previous_step = jnp.angle(trace.image_limb * jnp.conj(trace.previous_limb))
     following_step = jnp.angle(trace.following_limb * jnp.conj(trace.image_limb))
     turn = previous_step * following_step <= 0.0
@@ -29,7 +38,13 @@ def _angular_trace_endpoints(
     lens,
     trace: LimbTrace,
 ) -> tuple[Array, Array]:
-    """Partition the polar angle at traced image extrema and branch endpoints."""
+    """Return sorted polar cuts from zero to ``2*pi`` and a validity flag.
+
+    Fit a parabola through three connected samples to estimate each turn.
+    A turn bracketed by two short, continuous steps can still delimit an
+    image if the tangency solve fails. At a branch end use the sampled
+    angle as the initial estimate.
+    """
 
     physical_limb = trace.image_limb
     previous_limb, following_limb = trace.previous_limb, trace.following_limb
@@ -118,20 +133,17 @@ def _refine_angular_tangencies(
     n_candidates: Array,
     bracketed: Array,
 ) -> tuple[Array, Array]:
-    """Project traced extrema onto exact radial level-set tangencies.
+    """Refine tangent rays by solving ``H(r, theta) = dH/dr = 0``.
 
-    An angular Gauss rule converges rapidly only when its cells terminate at
-    the square-root singularities of the radial moment.  A sampled source limb
-    locates those singularities, but even a dense trace leaves a phase error
-    large enough for several Gauss orders to miss the same narrow fold.  The
-    exact endpoints satisfy ``H(r, theta) = dH/dr = 0``; six damped Newton
-    steps remove that trace-spacing error without densifying the support.
+    Here ``H`` is the squared distance of the mapped point from the source
+    centre minus ``rho**2``, scaled by ``rho**2``. Six damped Newton steps
+    refine the position between trace samples. A failed solve retains
+    the estimated angle and needs a bracketed turn to count as valid.
 
-    Implicit derivatives of converged tangencies retain the movement of
-    the finite quadrature nodes. Failed solves instead differentiate the
-    fitted trace endpoint that is actually returned.
-    At singular tangencies or discrete support/allocation changes, forward
-    derivatives are not an accuracy certificate.
+    Implicit derivatives follow the converged angles as the quadrature
+    nodes move. Failed solves use the derivative of the returned estimate.
+    Singular tangencies and changes in the chosen intervals or quadrature
+    can make forward derivatives unreliable.
     """
 
     real_dtype = w_center.real.dtype
@@ -143,9 +155,11 @@ def _refine_angular_tangencies(
         fallback_angle,
         is_bracketed,
     ):
+        """Keep a converged tangency only if it remains near the sampled angle."""
         initial_state = jnp.stack((jnp.abs(image), initial_angle))
 
         def level_set(radius, angle):
+            """Measure the signed source-limb residual at one polar image position."""
             image_point = radius * jnp.exp(1.0j * angle)
             mapped = lens_map(image_point, lens)
             return (jnp.abs(mapped - w_center) ** 2 - rho**2) / rho_scale
@@ -153,6 +167,7 @@ def _refine_angular_tangencies(
         radial_derivative = jax.grad(level_set, argnums=0)
 
         def equations(state):
+            """Require a limb crossing with zero radial derivative at tangency."""
             radius, angle = state
             return jnp.stack(
                 (
@@ -164,6 +179,7 @@ def _refine_angular_tangencies(
         equation_jacobian = jax.jacfwd(equations)
 
         def newton_step(_, state):
+            """Limit radial and angular motion separately and keep the radius positive."""
             residual = equations(state)
             jacobian = equation_jacobian(state)
             determinant = jacobian[0, 0] * jacobian[1, 1] - jacobian[0, 1] * jacobian[1, 0]
@@ -207,6 +223,7 @@ def _refine_angular_tangencies(
     initial_refined = jnp.mod(fallback_angles, 2.0 * jnp.pi)
 
     def refine_selected(index, state):
+        """Write the refined endpoint and convergence flags into the candidate slot."""
         refined_angles, valid, radii, convergence = state
         angle, is_valid, radius, converged = refine_one(
             initial_images[index],
@@ -251,6 +268,11 @@ def _implicit_angular_tangency_angles(angles, radii, converged, w_center, rho, l
 
 @_implicit_angular_tangency_angles.defjvp
 def _implicit_angular_tangency_angles_jvp(primals, tangents):
+    """Differentiate the limb constraint at a tangent ray.
+
+    The radial term vanishes because ``dH/dr = 0``. Only the angular and
+    parameter derivatives remain, provided ``dH/dtheta`` is nonzero.
+    """
     angles, radii, converged, w_center, rho, lens = primals
     _, _, _, dw, drho, dlens = tangents
     # Failed Newton lanes retain their historical zero endpoint derivative.
@@ -260,6 +282,7 @@ def _implicit_angular_tangency_angles_jvp(primals, tangents):
     image = radius * jnp.exp(1.0j * angle)
 
     def level(w_center, rho, lens):
+        """Vary the source and lens parameters while holding the tangent image fixed."""
         offset = lens_map(image, lens) - w_center
         return jnp.real(offset * jnp.conj(offset)) - rho * rho
 

@@ -8,7 +8,12 @@
 # SPDX-FileCopyrightText: 2025 Shota Miyazaki
 # SPDX-License-Identifier: MIT
 
-"""Multipole approximations for finite-source magnifications."""
+"""Approximate finite-source magnification from the images of the source centre.
+
+When the magnification varies smoothly across the disk, a local expansion
+through fourth order in its radius avoids tracing the limb. The size of the
+corrections helps the finite-source solver decide when to integrate instead.
+"""
 
 __all__ = ["mag_hexadecapole"]
 
@@ -21,23 +26,16 @@ from jax.scipy.special import gammaln
 
 
 def _mag_hexadecapole_cassan(W, rho, u1=0.0):
-    """Evaluate Cassan-style point/quadrupole/hexadecapole contributions.
+    """Compute the signed point-source, quadrupole and hexadecapole terms per image.
 
-    Parameters
-    ----------
-    W : jax.Array
-        Stack of complex coefficients ``[W2, W3, W4, W5, W6]`` evaluated at the
-        image locations.
-    rho : float
-        Source radius in Einstein units.
-    u1 : float, optional
-        Linear limb-darkening coefficient. Defaults to ``0``.
+    Following Cassan et al. (2017), the first axis of ``W`` holds ``W2`` through ``W6``,
+    the complex derivatives at the point-source images. The other axes label
+    images and sources. The linear limb-darkening coefficient enters through
+    ``Gamma = 2*u1/(3-u1)``, which weights the disk moments separately.
 
-    Returns
-    -------
-    tuple[jax.Array, jax.Array, jax.Array]
-        Point-source magnification and the quadrupole/hexadecapole corrections
-        for each image.
+    Return three arrays containing the constant term and the corrections
+    proportional to ``rho**2`` and ``rho**4``. Keep each image's parity until
+    the three terms have been added.
     """
     W2, W3, W4, W5, W6 = W
 
@@ -241,17 +239,18 @@ def mag_hexadecapole(
     nlenses: int = 2,
     **params,
 ) -> Tuple[jax.Array, jax.Array]:
-    """Approximate finite-source magnification through fourth order in ``rho``.
+    """Approximate the magnification through fourth order in the source radius ``rho``.
 
-    Pass image positions ``z`` in the binary midpoint frame with the image
-    index first. The boolean mask ``z_mask`` has the same shape and selects
-    physical images. ``u1`` is the linear limb-darkening coefficient.
+    Pass the point-source images ``z`` in the binary midpoint frame, with
+    the image index first. The boolean array ``z_mask`` selects the physical
+    images and has the same shape. Use the linear limb-darkening coefficient
+    ``u1`` and the lens parameters of :func:`microjax.point_source.lens_eq`.
+    For triples, ``r3_complex`` can replace ``r3`` and ``psi``.
 
-    Lens parameters follow :func:`microjax.point_source.lens_eq`. For a triple
-    you can also supply ``r3_complex`` in place of ``r3`` and ``psi``.
-
-    Returns the magnification and the sum of the absolute quadrupole and
-    hexadecapole corrections over the images, following Cassan et al. (2017).
+    Return the magnification and the sum of the absolute quadrupole and
+    hexadecapole corrections over physical images. The second value measures
+    the size of the retained corrections. The expansion can fail near a
+    caustic even when this value is small.
     """
 
     if nlenses not in (2, 3):

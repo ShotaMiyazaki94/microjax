@@ -8,7 +8,7 @@
 # SPDX-FileCopyrightText: 2025 Shota Miyazaki
 # SPDX-License-Identifier: MIT
 
-"""Match image positions between adjacent samples."""
+"""Match roots at successive shear phases to trace continuous critical curves."""
 
 import jax.numpy as jnp
 
@@ -16,10 +16,14 @@ __all__ = ["match_points"]
 
 
 def match_points(a: jnp.ndarray, b: jnp.ndarray) -> jnp.ndarray:
-    """Return indices that match points in ``b`` to points in ``a`` in order.
+    """Return a permutation of ``b`` that follows the point order in ``a``.
 
-    For each point in ``a``, take the nearest unused point in ``b``.
-    Equal distances are resolved by the original order in ``b``.
+    Pass two one-dimensional arrays of equal length. For each point in ``a``,
+    choose the nearest unused point in ``b``, breaking ties by the original
+    index. The matching is greedy, so the order of ``a`` matters.
+
+    Indexing ``b[match_points(a, b)]`` puts the new positions in the order
+    of the previous sample.
     """
     nearest = jnp.argsort(jnp.abs(b - a[:, None]), axis=1)
     matched = []

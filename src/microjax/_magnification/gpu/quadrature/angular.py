@@ -1,4 +1,8 @@
-"""Resolution-free quadrature inside boundary-root angular intervals."""
+"""Integrate the source brightness along the illuminated arcs of a ring.
+
+A sine-squared change of angle clusters quadrature nodes at both ends
+of an arc, where the limb-darkening law can have a steep gradient.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +22,7 @@ Array = jnp.ndarray
 
 
 class AngularIntegral(NamedTuple):
-    """Profile integral, absolute error estimate, and angular status bits."""
+    """Store the ring's brightness integral over angle, its error estimate, and status."""
 
     value: Array
     error: Array
@@ -26,7 +30,7 @@ class AngularIntegral(NamedTuple):
 
 
 def _integrate_interval(integrand: Callable[[Array], Array], lower: Array, upper: Array) -> tuple[Array, Array, Array]:
-    """Apply embedded G15/K31 after a two-sided sine-squared map."""
+    """Return the Kronrod integral, its difference from Gauss, and a finiteness flag."""
 
     dtype = jnp.asarray(lower).dtype
     x = jnp.asarray(GK31_X, dtype=dtype)
@@ -47,7 +51,7 @@ def _integrate_interval_subdivided(
     upper: Array,
     subdivisions: int,
 ) -> tuple[Array, Array, Array]:
-    """Integrate one inside arc on a small fixed number of child arcs."""
+    """Split an arc into equal angles and sum the integrals and absolute errors."""
 
     if subdivisions == 1:
         return _integrate_interval(integrand, lower, upper)
@@ -63,12 +67,12 @@ def integrate_angular_profile(
     endpoint_value_bound: Array = 0.0,
     subdivisions: int = 1,
 ) -> AngularIntegral:
-    """Integrate a profile over all fixed-shape inside angular intervals.
+    """Integrate ``integrand(theta)`` over all active arcs of one ring.
 
-    The sine-squared map cancels the square-root limb behaviour at both ends of
-    every interval.  G15/K31 disagreement estimates the remaining profile
-    quadrature error.  ``endpoint_value_bound`` converts the boundary-angle
-    uncertainty reported by the root solver into an integral error bound.
+    Split each arc into one, two, or four parts. For each part, compare
+    the 15-point Gauss and 31-point Kronrod estimates. Multiply the root
+    uncertainty by ``endpoint_value_bound``, a bound on the absolute limb
+    intensity, and add it to the quadrature error estimate.
     """
 
     if subdivisions not in (1, 2, 4):
@@ -77,6 +81,7 @@ def integrate_angular_profile(
     active = jnp.arange(intervals.intervals.shape[0]) < intervals.n_intervals
 
     def integrate_nonempty(bounds):
+        """Sum the active arcs and combine quadrature and boundary uncertainties."""
         # Duplicate the first physical interval into inactive static slots.
         # Evaluating their padded ``[0, 0]`` bounds can hit the square-root
         # singularity of a limb profile and poison reverse mode through a
@@ -100,6 +105,7 @@ def integrate_angular_profile(
         return AngularIntegral(value, error, status)
 
     def integrate_empty(_):
+        """Return zero flux while retaining any uncertainty in the boundary roots."""
         dtype = intervals.intervals.dtype
         error = jnp.abs(endpoint_value_bound) * intervals.error
         status = jnp.bitwise_or(

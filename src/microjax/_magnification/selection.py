@@ -1,8 +1,9 @@
-"""Select the multipole approximation or full boundary integration.
+"""Decide where a finite source needs image-plane integration.
 
-This module provides tests that determine whether the hexadecapole approximation
-is sufficient for a given source position or whether to fall back to the full
-inverse-ray integration. The logic is designed for binary and triple lenses.
+Near a caustic the disk can include another pair of images, so a small
+multipole correction at its centre alone is insufficient. The tests here
+also examine nonphysical polynomial roots and the proximity of cusps
+and planetary caustics.
 """
 
 from functools import partial
@@ -31,11 +32,15 @@ def _caustics_proximity_test(
     rho_min: float = 1e-03,
     **params,
 ) -> Array:
-    """Multipole accuracy and cusp proximity tests near caustics.
+    """Return a boolean mask of sources that pass the caustic checks.
 
-    Combines a magnitude threshold on the hexadecapole correction and a cusp
-    proximity metric. Also checks for false images and filters them with a
-    scale set by ``c_f``.
+    ``w`` and the image candidates ``z`` use the midpoint frame. The leading
+    axis of ``z`` and ``z_mask`` enumerates polynomial roots. The first test
+    combines the absolute multipole correction with a cusp estimate. The
+    second asks whether a pair of rejected roots could become physical
+    within the disk. For a triple, the closest such pair sets the limit.
+
+    ``True`` permits the approximation subject to the caller's other checks.
     """
     if nlenses == 2:
         a, e1 = params["a"], params["e1"]
@@ -54,6 +59,7 @@ def _caustics_proximity_test(
         raise ValueError("nlenses must be 2 or 3")
 
     def derivative_sum(value, power):
+        """Sum inverse powers of the lens separations with the mass fractions as weights."""
         expansion = (1,) * value.ndim
         positions = lens_positions.reshape((-1,) + expansion)
         masses = lens_masses.reshape((-1,) + expansion)
@@ -63,12 +69,15 @@ def _caustics_proximity_test(
         )
 
     def f(value):
+        """Evaluate the negative deflection term at the supplied complex coordinate."""
         return -derivative_sum(value, 1)
 
     def f_p(value):
+        """Evaluate the first derivative used in the Jacobian factors."""
         return derivative_sum(value, 2)
 
     def f_pp(value):
+        """Evaluate the second derivative needed for the cusp and false-image tests."""
         return -2.0 * derivative_sum(value, 3)
 
     zbar = jnp.conjugate(z)
@@ -104,7 +113,12 @@ def _caustics_proximity_test(
 
 
 def _planetary_caustic_test(w: Array, rho: float, *, a, e1, c_p: float = 2.0) -> Array:
-    """Exclude regions too close to planetary caustics for small mass ratios."""
+    """Test whether a small companion's caustic is safely away from the source.
+
+    Compare the distance from ``w`` to the estimated centre in the midpoint
+    frame with a scale set by the source radius and the caustic size.
+    The caller applies this test only for ``q < 0.01``.
+    """
     s = 2 * a
     q = e1 / (1.0 - e1)
     # The leading-order centre s - 1/s relative to the primary is a - 1/s
@@ -124,7 +138,16 @@ def _binary_prefilter(
     c_f: float = 5.0,
     gamma: float = 2.0e-2,
 ) -> tuple[Array, Array, Array, Array]:
-    """Return the profile value and profile-independent trigger diagnostics."""
+    """Estimate binary magnifications and flag positions for full integration.
+
+    Pass source positions in the binary centre-of-mass frame. The four
+    outputs are the estimate for ``u1``, an acceptance mask, the absolute
+    multipole correction and a magnification scale floored at one.
+
+    The last two outputs and the selection tests use a uniform disk. This
+    keeps the decision to integrate independent of the brightness profile.
+    The CPU solver applies an additional relative correction threshold.
+    """
 
     lens = binary_geometry(s, q)
     w_points_shifted = w_points - lens.shifted

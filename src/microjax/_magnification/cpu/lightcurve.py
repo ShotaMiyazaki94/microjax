@@ -1,4 +1,9 @@
-"""CPU trajectory evaluation: multipoles followed by compact scalar solves."""
+"""Evaluate a trajectory of complex source centres on the CPU.
+
+The hexadecapole expansion runs over the trajectory in one batch. Only
+positions that fail the geometric or correction tests need individual
+image-plane integrals.
+"""
 
 import jax.numpy as jnp
 from jax import jit, lax, tree_util, vmap
@@ -20,7 +25,7 @@ _CPU_MULTIPOLE_GATE = 1.0e-3
 
 @jit
 def mag_binary_cpu_lightcurve(w_points, rho, *, s, q, u1=0.0):
-    """Full finite-source calculation, useful for isolating solver regressions."""
+    """Integrate every binary-lens position to test the full solver in isolation."""
     return lax.map(
         lambda source: mag_cpu_one_shot(source, rho, lens=binary_lens(s, q), u1=u1),
         jnp.asarray(w_points),
@@ -39,7 +44,12 @@ def mag_cpu_hybrid_lightcurve(
     lens,
     u1=0.0,
 ):
-    """Solve only sources rejected by the shared geometric multipole gate."""
+    """Replace questionable multipole estimates with image-plane integrals.
+
+    Each entry of ``accepted`` records the geometric tests. A finite correction
+    must also be small relative to ``trigger_scale``. Write each new value
+    and its status back at the original trajectory index.
+    """
     w_points = jnp.asarray(w_points)
     accepted = (
         accepted
@@ -58,6 +68,7 @@ def mag_cpu_hybrid_lightcurve(
     indices = jnp.nonzero(~accepted, size=w_points.shape[0], fill_value=0)[0]
 
     def evaluate(i, values):
+        """Replace one rejected estimate and its status at the original source index."""
         index = indices[i]
         solved = mag_cpu_one_shot(w_points[index], rho, lens=lens, u1=u1)
         return tree_util.tree_map(
@@ -78,7 +89,12 @@ def mag_binary(
     q: float,
     u1: float = 0.0,
 ):
-    """Fuse the CPU multipole prefilter and selected one-shot scheduler."""
+    """Return binary magnifications and statuses for a 1-D array of source centres.
+
+    The linear limb-darkening coefficient ``u1`` sets the brightness profile.
+    A common uniform-source estimate selects which positions to integrate
+    for every value of ``u1``.
+    """
 
     # Full-solve triggering is deliberately profile-independent: uniform and
     # limb-darkened sources use the same geometric multipole selector.  A
@@ -106,7 +122,12 @@ def mag_binary(
 
 @jit
 def mag_triple(w_points, rho, *, s, q, q3, r3, psi, u1=0.0):
-    """Use CPU image roots, a profile-independent gate, and the shared integrator."""
+    """Return triple-lens magnifications and statuses in trajectory order.
+
+    Source centres use the binary centre of mass. The multipole calculation
+    uses the binary midpoint and requires an even count of at least four
+    physical images. Invalid lens geometry or source radius gives NaNs.
+    """
     w_points = jnp.asarray(w_points)
     if w_points.shape[0] == 0:
         return CpuMagnificationResult(jnp.zeros_like(w_points.real), jnp.zeros(w_points.shape, dtype=jnp.int32))
@@ -122,6 +143,7 @@ def mag_triple(w_points, rho, *, s, q, q3, r3, psi, u1=0.0):
     )
 
     def evaluate(_):
+        """Use the same image roots for the requested profile and the uniform-source test."""
         coefficients, image_shift = vmap(lambda w: source_polynomial(w, lens))(w_points)
         images = poly_roots(coefficients) + image_shift[:, None]
         images = vmap(lambda z, w: polish_images(z, w, lens))(images, w_points)
@@ -161,6 +183,7 @@ def mag_triple(w_points, rho, *, s, q, q3, r3, psi, u1=0.0):
         )
 
     def invalid(_):
+        """Flag every position when the shared lens or source parameters are invalid."""
         return CpuMagnificationResult(
             jnp.full(w_points.shape, jnp.nan, dtype=w_points.real.dtype),
             jnp.full(w_points.shape, INVALID_ROOTS | NONFINITE, dtype=jnp.int32),

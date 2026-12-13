@@ -1,7 +1,8 @@
-"""Limb-darkening profile and bounded GL5/GK11 integration of two image moments.
+"""Integrate image area and the limb-darkening term on the same grid.
 
-Both moments drive the same allocation, independently of limb darkening.
-The embedded discrepancy is an internal stopping indicator, not an error bound.
+Each strip or ray gives a pair of moments. Both guide the outer adaptive
+quadrature independently of the brightness coefficient. The difference
+between nested rules guides refinement without bounding the true error.
 """
 
 from typing import NamedTuple
@@ -31,16 +32,17 @@ _E3_W[_EMBEDDED_INDICES] = np.linalg.solve(
 
 
 def _kronrod11_rule():
-    """Build the positive GK11 extension with the exact existing GL5 nodes.
+    """Extend the five-point Gauss rule to an eleven-point Gauss–Kronrod rule.
 
-    The even, monic extension E6 satisfies integral(P5 * E6 * x**k) = 0
-    for k=1,3,5. Even k vanish by symmetry. The resulting rule is exact
-    through degree 17; the two rules share all five GL5 evaluation points.
-    Construction uses host NumPy only, outside any JAX evaluation graph.
+    Choose the monic even polynomial ``E6`` so the integral of
+    ``P5 * E6 * x**k`` vanishes for ``k = 1, 3, 5``. Even powers vanish
+    by symmetry. The resulting positive rule retains the five Gauss nodes
+    and is exact through degree 17. NumPy builds it once outside JAX.
     """
     legendre = Legendre.basis(5).convert(kind=Polynomial)
 
     def moment(degree):
+        """Integrate the Legendre polynomial times a monomial over the reference interval."""
         primitive = (legendre * Polynomial([0] * degree + [1])).integ()
         return primitive(1) - primitive(-1)
 
@@ -70,7 +72,10 @@ _GK11_X, _GK11_W = _kronrod11_rule()
 
 
 def limb_darkening_mu(source_points, w_center, rho, active):
-    """Evaluate the square-root term of the linear limb-darkening law."""
+    """Evaluate ``mu = sqrt(1 - (distance / rho)**2)`` in the source plane.
+
+    Return zero at and beyond the limb and for inactive samples.
+    """
     radius = jnp.abs(source_points - w_center) / rho
     inside = active & (radius < 1.0)
     # Keep sqrt and its derivative finite on inactive lanes and at the limb.
@@ -79,7 +84,13 @@ def limb_darkening_mu(source_points, w_center, rho, active):
 
 
 def integrate_segments(lower, upper, active, w_center, rho, *, lens, offset, direction, polar):
-    """Integrate area and mu-weighted area along z(t) = offset + t * direction."""
+    """Integrate image segments along ``z(t) = offset + t * direction``.
+
+    Bounds have shape ``(n_lines, n_intervals)``. Compute the area term
+    analytically and integrate ``mu`` with twelve Gauss–Jacobi nodes per
+    segment. A polar ray includes the radial factor ``t`` in both terms.
+    Return one pair of moments per line.
+    """
     nodes = jnp.asarray(PROFILE_NODES, dtype=lower.dtype)
     weights = jnp.asarray(PROFILE_WEIGHTS, dtype=lower.dtype)
     midpoint = 0.5 * (lower + upper)
@@ -100,18 +111,30 @@ def integrate_segments(lower, upper, active, w_center, rho, *, lens, offset, dir
 
 
 def magnification_from_moments(moments, rho, u1):
-    """Normalize the combined image flux by the unlensed source flux."""
+    """Divide lensed flux by the unlensed flux ``pi * rho**2 * (1 - u1/3)``.
+
+    Weight the image area and the integral of ``mu`` by ``1 - u1`` and
+    ``u1`` respectively, following the linear limb-darkening law.
+    """
     uniform, profile = moments
     flux = (1.0 - u1) * uniform + u1 * profile
     return 3.0 / (jnp.pi * rho**2 * (3.0 - u1)) * flux
 
 
 class MomentIntegral(NamedTuple):
+    """Two integrated moments and the sum of invalid-root counts on the final panels."""
+
     value: jax.Array
     status: jax.Array
 
 
 class _PanelState(NamedTuple):
+    """Quadrature panels, their parent cells and the shared evaluation count.
+
+    The first ``n_live`` rows hold active panels. Stored Gauss samples allow
+    an upgrade to the Kronrod rule with just six new evaluations.
+    """
+
     origin: jax.Array
     bounds: jax.Array
     values: jax.Array
@@ -124,15 +147,17 @@ class _PanelState(NamedTuple):
 
 
 def integrate_adaptive_moments(profile, cells, active):
-    """Integrate two moments, sharing at most 84 rays per active support cell.
+    """Integrate both moments with a shared budget of ``84 * n_active`` lines.
 
-    ``profile(x)`` returns moments (N, 2) and invalid-root counts (N,).
-    Every cell begins with two GL5 panels in a sine-squared coordinate.
-    The largest eligible discrepancy gets a six-ray GK11 extension or a
-    ten-ray bisection. Two consecutive passing allocations stop refinement;
-    initialization counts as the first pass, so nonempty support is refined
-    at least once. Both moments must pass relative indicator 1e-4 separately.
-    Forward AD follows moving endpoints and the selected allocation.
+    For ``N`` strip positions or angles, ``profile(x)`` returns moments of
+    shape ``(N, 2)`` and invalid-root counts of shape ``(N,)``. Each active
+    cell starts with two five-point Gauss panels. Refine the panel with
+    the largest combined discrepancy that fits the remaining budget.
+
+    Stop at the budget limit or after two consecutive checks with no
+    invalid roots and a relative discrepancy at most ``1e-4`` in each
+    moment. Initialisation counts as one check. Forward derivatives
+    follow the moving cell boundaries and the selected panels.
     """
     dtype = cells.dtype
     gx = jnp.asarray(_GL5_X, dtype=dtype)
@@ -162,6 +187,7 @@ def integrate_adaptive_moments(profile, cells, active):
     )
 
     def samples(cell, lo, hi, nodes):
+        """Cluster nodes near cell endpoints with a sine-squared map and apply its Jacobian."""
         # Flatten panels into one profile call, including both children of a split.
         angle = 0.5 * jnp.pi * (lo[..., None] + 0.5 * (hi - lo)[..., None] * (nodes + 1))
         start, end = cells[cell]
@@ -172,6 +198,7 @@ def integrate_adaptive_moments(profile, cells, active):
         return jac[..., None] * y.reshape(x.shape + (2,)), status.reshape(x.shape).astype(jnp.int32)
 
     def write_gauss_pair(state, slots, cell, bounds):
+        """Bisect an interval and compare each five-point rule with its three-node subset."""
         lo, hi = bounds
         mid = 0.5 * (lo + hi)
         starts = jnp.stack([lo, mid])
@@ -190,21 +217,25 @@ def integrate_adaptive_moments(profile, cells, active):
         )
 
     def initialize(i, state):
+        """Start each active cell with two five-node Gauss panels."""
         return write_gauss_pair(state, 2 * i + jnp.arange(2), indices[i], jnp.asarray([0.0, 1.0], dtype=dtype))
 
     state = jax.lax.fori_loop(0, cell_count, initialize, state)
 
     def eligible_panels(state):
+        """Find live panels whose next refinement fits the remaining ray budget."""
         cost = jnp.where(state.upgraded, 10, 6)
         return (jnp.arange(capacity) < state.n_live) & (state.n_nodes + cost <= limit)
 
     def refine(state):
+        """Upgrade a Gauss panel or split a panel that already uses the Kronrod rule."""
         priority = jnp.where(eligible_panels(state), state.errors.sum(axis=1), -jnp.inf)
         chosen = jnp.argmax(priority)
         cell = state.origin[chosen]
         bounds = state.bounds[chosen]
 
         def p_upgrade(state):
+            """Add six nodes to the five stored samples to form the Kronrod estimate."""
             lo, hi = bounds
             y, status = samples(cell, lo, hi, kx[::2])
             # Keep the five original samples and add the status of the six new rays.
@@ -219,6 +250,7 @@ def integrate_adaptive_moments(profile, cells, active):
             )
 
         def h_split(state):
+            """Replace one Kronrod panel with two Gauss panels on the half intervals."""
             slots = jnp.stack([chosen, state.n_live])
             state = write_gauss_pair(state, slots, cell, bounds)
             return state._replace(n_live=state.n_live + 1, n_nodes=state.n_nodes + 10)
@@ -226,6 +258,7 @@ def integrate_adaptive_moments(profile, cells, active):
         return jax.lax.cond(state.upgraded[chosen], h_split, p_upgrade, state)
 
     def allocation_passes(state):
+        """Check the summed error for each moment and the status of all sampled rays."""
         total = jnp.sum(state.values, axis=0)
         error = jnp.sum(state.errors, axis=0)
         return (
@@ -235,10 +268,12 @@ def integrate_adaptive_moments(profile, cells, active):
         )
 
     def keep_refining(carry):
+        """Stop after two consecutive passes or when no further refinement fits."""
         state, streak = carry
         return (streak < 2) & jnp.any(eligible_panels(state))
 
     def refine_and_check(carry):
+        """Refine one panel and reset the success count if either moment fails."""
         state, streak = carry
         state = refine(state)
         return state, jnp.where(allocation_passes(state), streak + 1, 0)

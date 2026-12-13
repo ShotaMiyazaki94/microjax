@@ -50,12 +50,21 @@ def _validate_nlenses(nlenses: int) -> None:
 
 @partial(jit, static_argnames=("nlenses",))
 def lens_eq(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
-    """Map image positions ``z`` to the source plane in the midpoint frame.
+    """Map complex image positions ``z`` to the source plane.
 
-    For a binary, pass half the separation ``a`` and the mass fraction
-    ``e1`` at ``+a``. For ``nlenses=3`` add the mass fraction ``e2`` at ``-a``
-    and the third lens's polar coordinates ``r3`` and ``psi`` (radians).
-    The result has the same shape as ``z``.
+    For mass fractions ``m_j`` at ``z_j``, the lens equation is
+    ``w = z - sum(m_j / conj(z - z_j))``.
+
+    Use the midpoint of the first two lenses as the origin. For a binary,
+    pass the half-separation ``a`` and the mass fraction ``e1`` at ``+a``.
+    The primary at ``-a`` has the remaining mass.
+
+    For ``nlenses=3``, supply the primary fraction ``e2`` explicitly.
+    The third mass has fraction ``1-e1-e2`` and position ``r3 * exp(1j*psi)``
+    with ``psi`` in radians. Distances use the total angular Einstein radius.
+
+    The output has the shape of ``z``. For a proposed image of a source
+    at ``w``, the magnitude of ``lens_eq(z, ...) - w`` measures its residual.
     """
     _validate_nlenses(nlenses)
     a, e1 = params["a"], params["e1"]
@@ -77,9 +86,10 @@ def lens_eq(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
 def lens_eq_det_jac(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
     """Return the signed Jacobian determinant of :func:`lens_eq` at ``z``.
 
-    The arguments and output shape match the lens mapping. An image
-    with determinant ``detJ`` contributes ``1 / abs(detJ)`` to the
-    point-source magnification.
+    The arguments, coordinate frame and output shape match the lens mapping.
+    The sign gives the image parity. Each physical image contributes
+    ``1 / abs(detJ)`` to the point-source magnification. The determinant
+    vanishes on a critical curve.
     """
     _validate_nlenses(nlenses)
     a, e1 = params["a"], params["e1"]
@@ -98,7 +108,11 @@ def lens_eq_det_jac(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
 
 
 def _midpoint_parameters(nlenses, params):
-    """Convert public parameters to the geometry and arguments used by lens_eq."""
+    """Translate the public separation and mass ratios into lens-equation inputs.
+
+    Return the lens geometry, including the midpoint offset ``shifted``,
+    and keyword arguments for ``lens_eq`` in that frame.
+    """
     _validate_nlenses(nlenses)
     s, q = params["s"], params["q"]
     if nlenses == 2:
@@ -116,12 +130,16 @@ def critical_and_caustic_curves(
     nlenses: int = 2,
     **params,
 ):
-    """Return critical curves and their caustics as two complex arrays.
+    """Return the critical curves and their caustics for a binary or triple lens.
 
-    Lens parameters follow :func:`mag_point_source`. Both arrays have
-    shape ``(n_branches, npts)`` and use the centre of mass of lenses 1
-    and 2 as the origin. Each point on an image-plane critical curve maps
-    to the corresponding point on its source-plane caustic.
+    Pass lens parameters as in :func:`mag_point_source`. The solver samples
+    ``npts`` phases of the unit-modulus shear and matches roots at successive
+    phases. Each image-plane point maps to the source-plane point at the
+    same index.
+
+    Both complex arrays use the centre of mass of lenses 1 and 2 and have
+    shape ``(2 * nlenses, npts)``. Each row tracks one root over a phase
+    cycle. A closed curve can span several rows.
     """
     lens, midpoint = _midpoint_parameters(nlenses, params)
     phi = jnp.linspace(-jnp.pi, jnp.pi, npts)
@@ -132,6 +150,7 @@ def critical_and_caustic_curves(
 
     # Track each branch by matching roots at consecutive angles.
     def match_branches(previous, current):
+        """Keep branch indices continuous by matching each root to the previous phase."""
         matched = current[match_points(previous, current)]
         return matched, matched
 
@@ -144,11 +163,15 @@ def critical_and_caustic_curves(
 
 @partial(jit, static_argnames=("nlenses",))
 def _images_point_source(w: jax.Array, nlenses: int = 2, **params):
-    """Return candidate images and a mask of physical roots in the midpoint frame.
+    """Find image candidates and identify those that satisfy the lens equation.
 
-    The first axis enumerates the five binary or ten triple polynomial roots.
-    Check each candidate against the original lens equation after restoring
-    the midpoint origin for the triple.
+    Both ``w`` and the returned images are relative to the binary midpoint.
+    Eliminating the conjugate coordinate introduces extra roots, so map
+    each candidate back to the source plane. Accept residuals below ``1e-6``
+    for binaries and ``1e-3`` for triples.
+
+    Images and their boolean mask have shape ``(5, *w.shape)`` for a binary
+    or ``(10, *w.shape)`` for a triple. The root order can vary between sources.
     """
     _validate_nlenses(nlenses)
     a, e1 = params["a"], params["e1"]
@@ -168,16 +191,18 @@ def _images_point_source(w: jax.Array, nlenses: int = 2, **params):
 
 @partial(jit, static_argnames=("nlenses",))
 def mag_point_source(w, nlenses=2, **params):
-    """Sum the absolute magnifications of all point-source images.
+    """Sum the absolute magnifications of all physical point-source images.
 
-    Pass a complex source position ``w`` or an array of positions relative
-    to the centre of mass of lenses 1 and 2. The result has the same
-    shape as ``w``.
+    Pass a complex source position ``w`` or an array relative to the centre
+    of mass of lenses 1 and 2. Use the total angular Einstein radius for
+    all distances. For a binary, pass separation ``s`` and ratio ``q = m2/m1``.
 
-    For a binary, pass the separation ``s`` and mass ratio ``q = m2/m1``.
     For a triple, set ``nlenses=3`` and add ``q3 = m3/m1``, ``r3`` and ``psi``.
     The third lens lies at distance ``r3`` and angle ``psi`` (radians) from
-    the binary midpoint.
+    the binary midpoint. The source origin stays fixed.
+
+    The result has the shape of ``w``. Each image contributes ``1 / abs(detJ)``,
+    so the point-source magnification diverges on a caustic.
     """
     lens, midpoint = _midpoint_parameters(nlenses, params)
     z, mask = _images_point_source(w - lens.shifted, nlenses=nlenses, **midpoint)

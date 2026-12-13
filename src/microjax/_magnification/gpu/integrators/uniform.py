@@ -1,4 +1,8 @@
-"""Uniform binary-source boundary integration."""
+"""Measure the image area of a uniform circular source behind a binary lens.
+
+The source limb sets the radial ranges. At each radius, sum the angular
+widths of the illuminated arcs and integrate with the polar area element.
+"""
 
 from typing import Union
 
@@ -59,14 +63,17 @@ def mag_uniform_boundary(
     _planetary_local_chart: bool = False,
     _radial_interval_capacity: int = RADIAL_INTERVAL_CAPACITY,
 ) -> Union[Array, BoundaryMagnificationResult]:
-    """Integrate a uniform binary source from exact angular boundary roots.
+    """Return the total image area divided by the source area ``π rho**2``.
 
-    Nlimb controls source-limb topology tracing, not quadrature density.
-    Radial cells are adaptive by default; radial_strategy="fixed" provides
-    the bounded GPU scheduler used by the light-curve API. The optional
-    planetary chart is valid only for fixed, uncertified single-pass calls.
+    ``w_center`` is relative to the binary centre of mass. ``Nlimb`` controls
+    sampling of the source boundary. With ``certify_topology``, compare
+    magnifications from alternate limb points and the full trace to
+    estimate the error due to changes in radial coverage.
 
-    With return_info=True, return magnification, error, and status bits.
+    Radial integration is adaptive by default. The light-curve solver uses
+    a fixed pass, which permits local coordinates for planetary images
+    when ``certify_topology`` is off. Set ``return_info`` for the estimated
+    absolute error and status bits. Otherwise failed checks return ``NaN``.
     """
 
     if radial_strategy not in ("adaptive", "fixed"):
@@ -145,6 +152,7 @@ def mag_uniform_boundary(
     normalization = jnp.pi * rho_grid**2
 
     def radial_integrand(r, chart_center=0.0 + 0.0j):
+        """Multiply the illuminated angular width by radius to obtain area per unit radius."""
         angular = angular_measure_binary_roots(
             r,
             0.0,
@@ -172,6 +180,7 @@ def mag_uniform_boundary(
     refinement_safety_factor = 0.01 if robust_roots and radial_strategy == "adaptive" else 1.0
 
     def integrate_topology(selected_topology):
+        """Integrate the selected radial intervals and carry their geometry diagnostics."""
         quadrature_chunk_size = (
             selected_topology.intervals.shape[0]
             if parallel_regions and selected_topology.intervals.shape[0] <= RADIAL_INTERVAL_CAPACITY

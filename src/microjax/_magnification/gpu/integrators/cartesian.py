@@ -1,10 +1,8 @@
-"""Single-pass Cartesian strip integration for GPU workloads.
+"""Integrate a limb-darkened binary source along parallel image-plane strips.
 
-This module deliberately does not import :mod:`microjax._magnification.cpu`.
-It reuses the source-limb roots already computed by the boundary solver, then
-solves all independent line sextics as one regular GPU batch.  The
-chart is useful when a low-q planetary image is too anisotropic for the
-angle-first polar level set.
+This optional calculation uses the limb trace to place strips across
+thin planetary images. On each line a sixth-degree polynomial identifies
+the segments that map inside the source.
 """
 
 from __future__ import annotations
@@ -27,7 +25,11 @@ _LINE_DEGREE = 6
 
 
 class CartesianGPUResult(NamedTuple):
-    """Magnification and structural diagnostics for one fixed strip pass."""
+    """Report magnification, root failures, active strip cells, and status.
+
+    The status flags invalid support, failed root checks, and nonfinite
+    magnification. The fixed quadrature supplies no error estimate.
+    """
 
     magnification: Array
     invalid_root_count: Array
@@ -36,6 +38,7 @@ class CartesianGPUResult(NamedTuple):
 
 
 def _polynomial_product_ascending(left: Array, right: Array) -> Array:
+    """Multiply two polynomials whose coefficients start with the constant term."""
     terms = []
     for output_index in range(left.shape[0] + right.shape[0] - 1):
         products = [
@@ -59,7 +62,13 @@ def binary_line_level_set_coefficients_gpu(
     s: Array,
     q: Array,
 ) -> Array:
-    """Return the real line sextic using factored low-q lens offsets."""
+    """Return the seven real coefficients of the limb equation along one line.
+
+    Set ``z = offset + t * direction`` for real ``t`` in the binary centre-of-mass
+    frame. Clearing the lens denominators gives a sextic whose negative
+    values lie inside the image. Return coefficients in descending powers
+    of ``t``, scaled by their largest absolute value.
+    """
 
     w_center = jnp.asarray(w_center)
     real_dtype = w_center.real.dtype
@@ -105,6 +114,12 @@ def binary_line_level_set_coefficients_gpu(
 
 
 def _source_axis(w_center: Array, rho: Array) -> Array:
+    """Choose a unit vector normal to the integration strips.
+
+    Project along the source direction for very small sources to separate
+    thin planetary images. Use the perpendicular projection for larger
+    sources and take the real axis as the reference at the origin.
+    """
     magnitude = jnp.abs(w_center)
     radial = jnp.where(
         magnitude > 0.0,
@@ -117,6 +132,12 @@ def _source_axis(w_center: Array, rho: Array) -> Array:
 
 
 def _support_cells(image_limb: Array, mask_limb: Array, axis: Array):
+    """Split the projected image boundaries into intervals along ``axis``.
+
+    Use turning points and the ends of physical branches as strip limits.
+    Return the limits, an active mask, and a failure flag for a nonfinite
+    trace or an out-of-range count of extrema.
+    """
     image_limb, mask_limb = track_limb_images(image_limb, mask_limb)
     coordinate = jnp.real(image_limb * jnp.conjugate(axis))
     previous = jnp.roll(coordinate, 1, axis=1)
@@ -172,6 +193,12 @@ def _support_cells(image_limb: Array, mask_limb: Array, axis: Array):
 
 
 def _negative_intervals(coefficients: Array):
+    """Find the segments inside the source for a batch of line sextics.
+
+    Pair consecutive validated real roots in ascending order. Return up to
+    three lower and upper limits per line, an active mask, and a count of
+    unpaired or rejected near-real roots.
+    """
     roots = poly_roots(coefficients)
     real = roots.real
     root_scale = jnp.maximum(1.0, jnp.abs(real))
@@ -211,7 +238,14 @@ def cartesian_limb_dark_from_trace(
     n_slice: int = 31,
     n_profile: int = 8,
 ) -> CartesianGPUResult:
-    """Evaluate one fixed, fully batched Cartesian strip chart."""
+    """Compute magnification from a binary limb trace in one Cartesian pass.
+
+    The image positions and ``w_center`` share the binary centre-of-mass
+    frame. Use ``n_slice`` Gauss nodes across each projected cell and
+    ``n_profile`` nodes along each illuminated segment. Combine the uniform
+    and limb-darkened contributions using the linear coefficient ``u1``
+    and divide by the unlensed flux.
+    """
 
     if n_slice < 8:
         raise ValueError("n_slice must be at least 8")
@@ -258,6 +292,11 @@ def cartesian_limb_dark_from_trace(
     lens = binary_geometry(s, q)
 
     def strip_moments(x, lo, hi, intervals_active):
+        """Sum segment lengths and the integrals of ``mu`` along one strip.
+
+        Here ``mu = sqrt(1 - (d / rho)**2)`` for source-plane distance ``d``.
+        The two sums give the independent terms of the linear intensity law.
+        """
         midpoint = 0.5 * (lo + hi)
         half_width = 0.5 * (hi - lo)
         ordinate = midpoint[:, None] + half_width[:, None] * profile_nodes[None, :]

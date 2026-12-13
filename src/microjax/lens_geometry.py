@@ -21,13 +21,18 @@ class BinaryGeometry(NamedTuple):
 
 
 def binary_geometry(s: float, q: float) -> BinaryGeometry:
-    """Derive binary geometry from separation and mass ratio."""
+    """Return the half-separation, secondary mass fraction and midpoint offset.
+
+    For ``q = m2/m1`` the primary lies at ``-s*q/(1+q)`` and the secondary
+    at ``s/(1+q)`` in the centre-of-mass frame. Subtract ``shifted`` to put
+    the two lenses at ``-a`` and ``+a``.
+    """
     a = 0.5 * s
     return BinaryGeometry(a, q / (1.0 + q), a * (1.0 - q) / (1.0 + q))
 
 
 class TripleLensGeometry(NamedTuple):
-    """Mass fractions and internal/public coordinate displacements."""
+    """Mass fractions, third-lens position and offsets for the two centres of mass."""
 
     a: jnp.ndarray
     e1: jnp.ndarray
@@ -45,12 +50,14 @@ def triple_lens_geometry(
     r3: float,
     psi: float,
 ) -> TripleLensGeometry:
-    """Return masses and positions for the triple lens.
+    """Convert ``s``, ``q = m2/m1`` and ``q3 = m3/m1`` to triple-lens geometry.
 
     In the midpoint frame, the primary at ``-a`` has fraction ``e2``, the
     secondary at ``+a`` has ``e1``, and the third lens at ``r3 * exp(1j*psi)``
-    has ``e3``. The midpoint is at ``shifted`` relative to the binary centre
-    of mass and at ``total_shifted`` relative to the three-body centre of mass.
+    has ``e3``. The angle ``psi`` is in radians.
+
+    The midpoint is at ``shifted`` relative to the binary centre of mass
+    and at ``total_shifted`` relative to the three-body centre of mass.
     """
 
     total_mass = 1.0 + q + q3

@@ -1,4 +1,9 @@
-"""One trace, one selected chart, one bounded two-moment integral on CPU."""
+"""Compute the magnification of one finite source on the CPU.
+
+Trace the limb to choose between parallel strips and polar rays. Integrate
+image area and the limb-darkening term in those coordinates, then combine
+them to obtain the ratio of lensed to unlensed flux.
+"""
 
 from __future__ import annotations
 
@@ -18,11 +23,12 @@ Array = jnp.ndarray
 
 
 def mag_cpu_one_shot(w_center, rho, *, lens, u1=0.0):
-    """Integrate uniform and linear-LD moments on a shared geometry.
+    """Integrate the images of one disk centred at ``w_center`` with radius ``rho``.
 
-    The 112-point limb trace and bounded quadrature are fixed. Both moments
-    control allocation, including at u1=0. A structural warning preserves
-    the best-effort value and never triggers a second chart or a retry.
+    A 112-point limb trace sets the geometry. Image area and the integral
+    of the limb-darkening term both guide refinement, even at ``u1=0``.
+    A warning preserves the result from the selected coordinates without
+    triggering a second integration.
     """
     w_center = jnp.asarray(w_center)
     rho = jnp.asarray(rho, dtype=w_center.real.dtype)
@@ -45,7 +51,7 @@ def mag_cpu_one_shot(w_center, rho, *, lens, u1=0.0):
 
 
 class OneShotState(NamedTuple):
-    """Only trace quantities used for route selection or structural status."""
+    """Image counts, motion and warning flags used to choose the integration coordinates."""
 
     topology_uncertain: Array
     image_count_changes: Array
@@ -63,7 +69,12 @@ def _trace_state(
     lens,
     n_limb: int,
 ):
-    """Trace once and extract the state used by both brightness profiles."""
+    """Return the limb trace and diagnostics for choosing strips or rays.
+
+    Changes in image count and small lens-equation residuals of rejected
+    roots can signal a nearby caustic. Compare tangential and radial travel
+    only on edges with a physical image and equal counts at both ends.
+    """
 
     trace = trace_source_limb(
         w_center,
@@ -128,7 +139,10 @@ def _trace_state(
 
 
 def _projected_extrema_and_gap(trace, axis):
-    """Count projected turns and branch ends, and measure the largest step as a fraction of the full span."""
+    """Count projected turns and branch ends and measure the largest gap.
+
+    The gap is the largest projected step divided by the full span along ``axis``.
+    """
     projected = jnp.real(trace.image_limb * jnp.conjugate(axis))
     previous = jnp.real(trace.previous_limb * jnp.conjugate(axis))
     following = jnp.real(trace.following_limb * jnp.conjugate(axis))
@@ -143,10 +157,12 @@ def _projected_extrema_and_gap(trace, axis):
 
 
 def _select_chart(trace, state, w_center):
-    """Use Cartesian strips by default. Consider polar rays for poorly sampled loops
-    or fold images with mainly angular motion.
+    """Return a Cartesian projection axis and a flag selecting polar rays.
 
-    The gap and angle cutoffs below are sampling heuristics.
+    Strips usually suffice for compact images. Long arcs or a missed turn
+    on a closed loop can favour rays. When image counts change, consider
+    rays only for one extra pair with predominantly tangential motion.
+    The step and gap thresholds are sampling heuristics.
     """
     x_axis = jnp.asarray(1.0 + 0.0j, dtype=w_center.dtype)
     y_axis = jnp.asarray(0.0 + 1.0j, dtype=w_center.dtype)

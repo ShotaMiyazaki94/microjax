@@ -1,11 +1,11 @@
-"""Static configuration for finite-source calculations."""
+"""Set the source-limb sampling and GPU batch sizes for a light curve."""
 
 from dataclasses import dataclass
 from operator import index
 
 
 def _validate_positive_integer(name: str, value: int) -> None:
-    """Validate a user-provided static shape without coercing its type."""
+    """Require a positive integer index for a batch dimension, excluding booleans."""
 
     if isinstance(value, bool):
         raise TypeError(f"{name} must be a positive integer")
@@ -19,11 +19,11 @@ def _validate_positive_integer(name: str, value: int) -> None:
 
 @dataclass(frozen=True)
 class _BoundaryMagConfig:
-    """Source-boundary sampling and batching for the GPU integrator.
+    """Control how much of a finite-source calculation runs in parallel.
 
-    ``source_tile_size`` batches source positions; ``radial_chunk_size``
-    batches radial image regions within each position. Changing these
-    settings produces a new JAX compilation.
+    ``source_tile_size`` groups source positions and ``radial_chunk_size``
+    groups radial intervals within one position. These sizes and the limb
+    sampling count are static under JIT, so changing them recompiles the kernel.
     """
 
     n_limb: int = 500
@@ -31,7 +31,7 @@ class _BoundaryMagConfig:
     radial_chunk_size: int = 8
 
     def __post_init__(self) -> None:
-        """Reject scheduler values that cannot define valid static shapes."""
+        """Check that both batch sizes define valid array dimensions."""
 
         _validate_positive_integer("source_tile_size", self.source_tile_size)
         _validate_positive_integer("radial_chunk_size", self.radial_chunk_size)
@@ -39,10 +39,10 @@ class _BoundaryMagConfig:
 
 @dataclass(frozen=True)
 class BinaryMagConfig(_BoundaryMagConfig):
-    """Sampling and batching settings for GPU binary magnification.
+    """Configure source-limb tracing and batching for a binary lens.
 
-    ``n_limb`` samples the source boundary and must be at least 64.
-    The two batch sizes control memory use and throughput.
+    The light-curve solver traces ``2 * n_limb - 1`` points around the source,
+    including the repeated endpoint. The minimum base count is 64.
     """
 
     n_limb: int = 64
@@ -50,7 +50,7 @@ class BinaryMagConfig(_BoundaryMagConfig):
     radial_chunk_size: int = 40
 
     def __post_init__(self) -> None:
-        """Retain the validated 64-limb minimum of the binary GPU path."""
+        """Check the batch sizes and the minimum binary limb sampling count."""
 
         super().__post_init__()
         if self.n_limb < 64:
@@ -59,10 +59,10 @@ class BinaryMagConfig(_BoundaryMagConfig):
 
 @dataclass(frozen=True)
 class TripleMagConfig(_BoundaryMagConfig):
-    """Sampling and batching settings for GPU triple magnification.
+    """Configure source-limb tracing and batching for a triple lens.
 
-    ``n_limb`` samples the source boundary. The two batch sizes control
-    memory use and throughput, independently of the sampling resolution.
+    The light-curve solver traces ``n_limb`` points including the repeated
+    endpoint. Batch sizes affect memory use independently of that count.
     """
 
     n_limb: int = 128

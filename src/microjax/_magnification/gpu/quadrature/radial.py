@@ -1,4 +1,9 @@
-"""Endpoint-aware adaptive radial quadrature for inverse ray shooting."""
+"""Integrate the flux contributed by successive image-plane rings.
+
+A sine-squared change of radius resolves the square-root behaviour
+where an image first intersects a ring. Fixed and adaptive passes
+share the same ring integrand and angular error estimates.
+"""
 
 from __future__ import annotations
 
@@ -29,7 +34,7 @@ _RADIAL_SUBDIVISION_SCHEDULE = (2, 4, 8, 16)
 
 
 class RadialIntegrand(NamedTuple):
-    """Integrand value, propagated absolute error, and status bits."""
+    """Store flux per unit radius, its absolute error estimate, and status at a node."""
 
     value: Array
     error: Array
@@ -37,7 +42,12 @@ class RadialIntegrand(NamedTuple):
 
 
 class RadialIntegral(NamedTuple):
-    """Adaptive integral, its absolute error estimate, and status bits."""
+    """Store a radial integral, two error estimates, and the combined status.
+
+    ``propagated_error`` comes from the angular integrations. The total
+    ``error`` also includes the difference between radial quadrature rules
+    when a second rule is available.
+    """
 
     value: Array
     error: Array
@@ -46,7 +56,7 @@ class RadialIntegral(NamedTuple):
 
 
 def _sine_squared_nodes(lower: Array, upper: Array, nodes: Array) -> tuple[Array, Array]:
-    """Map canonical Gauss nodes to a cell and return radii and Jacobians."""
+    """Map nodes from ``[-1, 1]`` to a radial interval, returning radii and Jacobians."""
 
     dtype = jnp.asarray(lower).dtype
     angle = 0.25 * jnp.pi * (jnp.asarray(nodes, dtype=dtype) + 1.0)
@@ -57,7 +67,7 @@ def _sine_squared_nodes(lower: Array, upper: Array, nodes: Array) -> tuple[Array
 
 
 def _evaluate_nodes(integrand, radii: Array, interval_parameter: Array | None):
-    """Vectorize an integrand over mapped nodes with an optional chart parameter."""
+    """Evaluate all radii in one interval with the same optional chart parameters."""
 
     if interval_parameter is None:
         return jax.vmap(integrand)(radii)
@@ -72,7 +82,7 @@ def _quadrature_rule(
     weights: Array,
     interval_parameter: Array | None = None,
 ) -> RadialIntegral:
-    """Apply one Gauss rule after a sine-squared endpoint transform."""
+    """Apply a single Gauss rule and propagate angular errors with absolute weights."""
 
     dtype = jnp.asarray(lower).dtype
     radii, jacobian = _sine_squared_nodes(lower, upper, nodes)
@@ -90,6 +100,12 @@ def _integrate_cell(
     upper: Array,
     interval_parameter: Array | None = None,
 ) -> RadialIntegral:
+    """Integrate one interval with 31 Kronrod nodes and an embedded Gauss rule.
+
+    The 15-point Gauss estimate reuses a subset of the ring evaluations.
+    Add its absolute difference from the Kronrod value to the propagated
+    angular error.
+    """
     dtype = jnp.asarray(lower).dtype
     kronrod_weight = jnp.asarray(GK31_W, dtype=dtype)
     gauss_weight = jnp.asarray(G15_W_ON_GK31, dtype=dtype)
@@ -116,7 +132,7 @@ def _integrate_cell_gl47(
     upper: Array,
     interval_parameter: Array | None = None,
 ) -> RadialIntegral:
-    """Integrate one unsplit cell with independent G23/G47 rules."""
+    """Use 47 Gauss nodes for the value and compare with an independent 23-point rule."""
 
     coarse = _quadrature_rule(
         integrand,
@@ -149,7 +165,7 @@ def _integrate_cell_gl19(
     upper: Array,
     interval_parameter: Array | None = None,
 ) -> RadialIntegral:
-    """Integrate one cell with the externally audited G19 fast rule."""
+    """Use 19 Gauss nodes and report only the propagated angular error."""
 
     result = _quadrature_rule(
         integrand, lower, upper, GL19_X, GL19_W, interval_parameter
@@ -169,7 +185,7 @@ def _refine_cell_uniform(
     subdivisions: int,
     interval_parameter: Array | None = None,
 ) -> RadialIntegral:
-    """Uniformly subdivide and re-integrate one failed cell."""
+    """Split an interval into equal widths and sum the Gauss–Kronrod results."""
 
     edges = jnp.linspace(lower, upper, subdivisions + 1)
     if interval_parameter is None:
@@ -193,7 +209,10 @@ def _chunked_refined_cells(
     subdivisions: int,
     interval_parameters: Array | None = None,
 ) -> RadialIntegral:
-    """Evaluate a compact prefix of failed cells without scalar GPU maps."""
+    """Integrate the first ``n_active`` intervals in batches with uniform subdivision.
+
+    Return one result per original interval, with zeros for unused rows.
+    """
 
     capacity = intervals.shape[0]
     pad = (-capacity) % chunk_size
@@ -208,6 +227,7 @@ def _chunked_refined_cells(
         )
 
     def evaluate(inputs):
+        """Skip batches beyond the active prefix and refine the others in parallel."""
         if interval_parameters is None:
             start, bounds = inputs
             parameters = None
@@ -215,6 +235,7 @@ def _chunked_refined_cells(
             start, bounds, parameters = inputs
 
         def active(cell_bounds):
+            """Reuse the first valid bounds and chart parameters in padded rows."""
             slot_active = start + offsets < n_active
             safe_bounds = jnp.where(slot_active[:, None], cell_bounds, cell_bounds[0])
             if parameters is None:
@@ -249,6 +270,7 @@ def _chunked_refined_cells(
             )
 
         def inactive(_):
+            """Return a batch of zeros without constructing subintervals."""
             return RadialIntegral(
                 jnp.zeros(chunk_size, dtype=dtype),
                 jnp.zeros(chunk_size, dtype=dtype),
@@ -283,20 +305,17 @@ def fixed_radial_integral(
     single_cell_order: int = 31,
     interval_parameters: Array | None = None,
 ) -> RadialIntegral:
-    """Integrate every active topology cell once on a fixed fine radial mesh.
+    """Integrate the first ``n_intervals`` rows of radial bounds in a single pass.
 
-    Each original topology interval is split into ``subdivisions`` equal cells;
-    every child normally uses the endpoint-transformed embedded G15/K31 rule.
-    For one unsplit cell, ``single_cell_order=19`` uses the externally audited
-    single G19 fast rule, while 47 uses independent G23/G47 rules. Unlike
-    :func:`adaptive_radial_integral`, this path performs no compact/scatter
-    refinement and never recomputes an original interval at successively finer
-    depths.  It is intended for GPU workloads where a single regular
-    batch is cheaper than divergent bounded retries.
+    Each row holds a lower and upper radius and may have a corresponding
+    entry in ``interval_parameters``. For unsplit intervals, ``single_cell_order``
+    selects the 19-point Gauss, 31-point Kronrod, or 47-point Gauss rule.
+    The 19-point rule reports only propagated angular error. The other
+    two also estimate radial error by comparison with a lower-order rule.
 
-    The 19-point rule reports propagated integrand error but deliberately does
-    not pretend that comparison with a second rule would guarantee its error.
-    Its accuracy contract comes from the external parameter-space audit.
+    When ``subdivisions`` exceeds one, use Gauss–Kronrod on each equal
+    subinterval. Exceeding the combined absolute and relative tolerance
+    sets ``RADIAL_TOLERANCE`` without repeating the calculation.
     """
 
     if not 1 <= subdivisions <= 16:
@@ -352,7 +371,7 @@ def _chunked_initial_cells(
     order: int = 31,
     interval_parameters: Array | None = None,
 ) -> RadialIntegral:
-    """Vectorize active topology cells while skipping whole inactive chunks."""
+    """Apply the chosen radial rule to the active intervals in fixed-size batches."""
 
     capacity = intervals.shape[0]
     pad = (-capacity) % chunk_size
@@ -367,6 +386,7 @@ def _chunked_initial_cells(
         )
 
     def evaluate(inputs):
+        """Evaluate a batch only if it contains at least one active radial interval."""
         if interval_parameters is None:
             start, chunk = inputs
             parameters = None
@@ -374,6 +394,7 @@ def _chunked_initial_cells(
             start, chunk, parameters = inputs
 
         def active(values):
+            """Apply the selected rule and mask any duplicate rows in the last batch."""
             slot_active = start + offsets < n_active
             # A partially active chunk used to evaluate padded ``[0, 0]``
             # cells and mask their results afterwards.  Their zero radial node
@@ -406,6 +427,7 @@ def _chunked_initial_cells(
             )
 
         def inactive(_):
+            """Return a batch of zeros without solving for angular roots."""
             return RadialIntegral(
                 jnp.zeros(chunk_size, dtype=dtype),
                 jnp.zeros(chunk_size, dtype=dtype),
@@ -436,17 +458,16 @@ def adaptive_radial_integral(
     chunk_size: int = 16,
     max_subdivisions: int = 8,
 ) -> RadialIntegral:
-    """Integrate fixed-shape radial topology with embedded error control.
+    """Refine radial intervals until the global error estimate meets tolerance.
 
-    The sine-squared map removes the square-root behaviour at radial topology
-    changes. Embedded G15/K31 disagreement supplies an error estimate; failing
-    cells are compacted and refined as parallel GPU batches. Cells
-    that still miss ``absolute_tolerance + relative_tolerance * abs(value)``
-    report ``RADIAL_TOLERANCE`` so the caller can use its bounded retry/reject
-    instead of silently returning an under-resolved value.  The default zero
-    relative tolerance preserves the historical absolute-only contract.
-    ``max_subdivisions`` is a static bounded-adaptivity control. Supported
-    values are 1 (no subdivision), 2, 4, 8, and 16.
+    Start with one Gauss–Kronrod evaluation per active interval. If the
+    total error exceeds ``absolute_tolerance + relative_tolerance * abs(value)``,
+    refine intervals whose error exceeds their share by radial width.
+    A root or geometry failure prevents further subdivision.
+
+    ``max_subdivisions`` limits the number of equal pieces per original
+    interval to 1, 2, 4, 8, or 16. A remaining tolerance failure sets
+    ``RADIAL_TOLERANCE`` in the returned status.
     """
 
     if max_subdivisions not in (1, 2, 4, 8, 16):
@@ -463,6 +484,7 @@ def adaptive_radial_integral(
     # retaining GPU parallelism instead of entering one scalar recursive map per
     # cell.
     def replace_failed(current, needs_refinement, subdivisions):
+        """Batch the selected intervals for refinement and restore their original order."""
         n_refine = jnp.sum(needs_refinement, dtype=jnp.int32)
         sentinel = intervals.shape[0]
         refine_indices = jnp.nonzero(
@@ -492,7 +514,7 @@ def adaptive_radial_integral(
         return RadialIntegral(value[:-1], error[:-1], propagated[:-1], status[:-1])
 
     def cells_needing_refinement(current):
-        """Select local failures only while the global error contract fails."""
+        """Select intervals above their share of the tolerance if the total error is high."""
 
         value = jnp.sum(jnp.where(active, current.value, 0.0))
         error = jnp.sum(jnp.where(active, current.error, 0.0))

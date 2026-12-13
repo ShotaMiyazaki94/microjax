@@ -1,4 +1,9 @@
-"""Tracked binary/triple image limbs shared by the two CPU charts."""
+"""Track images of evenly spaced points on a circular source limb.
+
+Each source phase supplies starting roots for the next. The polished
+images and their physical masks guide both the choice of integration
+coordinates and the search for interval boundaries.
+"""
 
 from __future__ import annotations
 
@@ -20,18 +25,15 @@ _BINARY_ROOT_PERMUTATIONS = np.asarray(tuple(permutations(range(5))), dtype=np.i
 
 
 class LimbTrace(NamedTuple):
-    """Canonical source-limb trace shared by CPU geometry consumers.
+    """Polished images and their neighbours around the source limb.
 
-    The polynomial roots and their physical mask must be treated as one object:
-    rebuilding either one downstream can make support endpoints refer to a
-    different set of images than the root certificate.  The incoming and
-    outgoing edge masks are deliberately stricter than ``connected`` and only
-    permit edges whose two phases have the same number of physical images.  A
-    change in image multiplicity is represented by two disconnected trace
-    pieces.  Both directions are stored explicitly because the periodic closing
-    edge can permute algebraic root slots.
+    Arrays have shape ``(n_roots, n_limb)`` except for ``image_counts``, which
+    has one entry per phase. Keep each root with its physical mask so that
+    both integration methods use the same image boundaries.
 
-    Coordinates and masks come from the same polished roots.
+    An edge is active only if its endpoints are physical and both phases
+    have the same image count. A change in count breaks the trace. Both
+    directions are stored because closing the loop can permute the roots.
     """
 
     image_limb: Array
@@ -49,7 +51,7 @@ class LimbTrace(NamedTuple):
 
 
 def _physical_image_mask(images_com: Array, w_com: Array, s: Array, q: Array) -> Array:
-    """Keep the three best roots and any additional well-resolved images."""
+    """Keep the three best binary roots and any others within the residual tolerance."""
 
     lens = binary_geometry(s, q)
     mapped = lens_eq(images_com - lens.shifted, a=lens.a, e1=lens.e1)
@@ -69,15 +71,12 @@ def _polish_binary_images(
 ) -> Array:
     """Project near-physical quintic roots onto the exact lens equation.
 
-    The q-aware quintic is still an ill-conditioned representation close to a
-    very low-mass lens.  A genuine planetary image can therefore have a larger
-    lens-equation residual than the three easy images even though its position
-    is already close enough for Newton's method.  Two fixed real-Newton steps
-    remove that polynomial conditioning error before limb topology is built.
-
-    This is part of every limb trace, not a retry or data-dependent rescue.  A
-    root is moved only when it starts close to the exact lens equation, the
-    Jacobian is nonsingular, and the proposed update decreases the residual.
+    Close to a low-mass lens, the quintic can give a planetary image with a
+    large lens-equation residual even when the position is nearly correct.
+    Each limb trace takes two real Newton steps in the midpoint frame before
+    counting images. A root must start near a solution, have a nonsingular
+    Jacobian and reduce its residual to move. Return positions relative to
+    the binary centre of mass.
     """
 
     real_dtype = images_com.real.dtype
@@ -123,7 +122,13 @@ def _polish_binary_images(
 
 
 def physical_image_mask(images, source, lens):
-    """Keep residual-resolved triple images; retain the validated binary rule."""
+    """Select physical images of one source from its polished roots.
+
+    For a triple lens, reject large residuals and merge roots whose
+    separation is within their estimated position uncertainties. Prefer
+    the smaller residual, breaking ties by root index. A binary lens
+    always retains at least three roots.
+    """
     if lens.positions.shape[0] == 2:
         return _physical_image_mask(images, source, lens.s, lens.q)
     residual, uncertainty = _physical_image_error(images, source, lens)
@@ -140,6 +145,11 @@ def physical_image_mask(images, source, lens):
 
 
 def _physical_image_error(images, source, lens):
+    """Estimate source-plane residuals and image-plane errors from the lens map.
+
+    The length of a Newton step estimates position error when the lens
+    Jacobian is nonsingular.
+    """
     residual = lens_map(images, lens) - source
     shear = lens_shear(images, lens)
     determinant = (1 - jnp.abs(shear)) * (1 + jnp.abs(shear))
@@ -148,10 +158,11 @@ def _physical_image_error(images, source, lens):
 
 
 def _polish_triple_candidates(images, source, lens, eligible):
-    """Take six residual-decreasing Newton steps inside nearest-pole trust radii."""
+    """Try six Newton steps per eligible image, keeping only improvements."""
     determinant_floor = jnp.sqrt(jnp.finfo(images.real.dtype).eps)
 
     def step(_, images):
+        """Limit motion to a quarter of the distance to the nearest lens pole."""
         residual = lens_map(images, lens) - source
         shear = lens_shear(images, lens)
         determinant = (1 - jnp.abs(shear)) * (1 + jnp.abs(shear))
@@ -170,9 +181,9 @@ def polish_images(images, source, lens):
     """Polish algebraic roots and resolve small images near each triple lens.
 
     The degree-ten polynomial may lose an image near a low-mass lens even in
-    translated coordinates. Three fixed local seeds complement its roots;
-    they replace only rejected slots and must independently pass the physical
-    residual and distinctness tests. No minimum image count is forced.
+    translated coordinates. One local seed per lens supplements its roots.
+    Each seed must pass the residual and distinctness tests to replace
+    a rejected root. The triple-lens image count has no imposed minimum.
     """
     if lens.positions.shape[0] == 2:
         return _polish_binary_images(images, source, lens.s, lens.q)
@@ -194,6 +205,7 @@ def polish_images(images, source, lens):
     images, seeds = polished[:count], polished[count:]
 
     def insert(index, images):
+        """Place a distinct physical seed in the nearest available root slot."""
         mask = physical_image_mask(images, source, lens)
         _, uncertainty = _physical_image_error(images, source, lens)
         residual, seed_uncertainty = _physical_image_error(seeds[index], source, lens)
@@ -210,12 +222,17 @@ def polish_images(images, source, lens):
 
 
 def _trace_images(source_limb, lens):
-    """Continue the roots along the limb and classify the polished images."""
+    """Continue roots in phase order, then polish and classify in the public frame.
+
+    Return positions and physical masks with one row per polynomial root
+    and one column per source phase.
+    """
     coefficients, image_shift = source_polynomial(source_limb, lens)
 
     first_roots = poly_roots(coefficients[:1])[0]
 
     def continue_roots(previous, coefficients):
+        """Seed this limb phase with the algebraic roots from the previous phase."""
         roots = poly_roots(
             coefficients[None, :],
             custom_init=True,
@@ -244,7 +261,12 @@ def trace_source_limb(
     lens,
     n_limb: int,
 ) -> LimbTrace:
-    """Attach residuals and same-multiplicity edges to one polished trace."""
+    """Sample ``n_limb`` phases around the disk of radius ``rho`` at ``w_center``.
+
+    Trace every polynomial root, including rejected candidates whose
+    residuals can signal a nearby caustic. Record angular steps in radians
+    and radial steps in Einstein-radius units about the binary centre of mass.
+    """
 
     w_center = jnp.asarray(w_center)
     real_dtype = w_center.real.dtype
@@ -289,11 +311,11 @@ def trace_source_limb(
 
 
 def _minimum_cost_assignment(cost):
-    """Exactly assign ten roots using 2**10 subsets, not 10! permutations.
+    """Assign each row to a distinct column while minimising the total cost.
 
-    Each row extends the optimum for subsets one element smaller. Only ten
-    vectorized updates and one ten-step backtrack are needed for a triple
-    trace. Assignment is discrete and does not contribute an AD tangent.
+    For ten roots, dynamic programming visits ``2**10`` subsets in ten
+    vectorised updates. A ten-step backtrack recovers the permutation.
+    This discrete choice contributes no derivative.
     """
     cost = jax.lax.stop_gradient(cost)
     n = cost.shape[0]
@@ -306,6 +328,7 @@ def _minimum_cost_assignment(cost):
     initial = jnp.full(subsets.shape, jnp.inf, dtype=cost.dtype).at[0].set(0.0)
 
     def extend(row, state):
+        """Add one column to each smaller assignment and record the best choice."""
         optimum, choices = state
         candidates = jnp.where(occupied, optimum[parents] + cost[row, :], jnp.inf)
         selected = jnp.argmin(candidates, axis=1).astype(jnp.int32)
@@ -316,6 +339,7 @@ def _minimum_cost_assignment(cost):
     _, choices = jax.lax.fori_loop(0, n, extend, (initial, jnp.zeros_like(subsets)))
 
     def backtrack(index, state):
+        """Recover the minimum-cost permutation by removing one assigned column at a time."""
         subset, permutation = state
         selected = choices[subset]
         return subset ^ bits[selected], permutation.at[n - index - 1].set(selected)
@@ -328,15 +352,13 @@ def tracked_limb_neighbors(
     image_limb: Array,
     image_mask: Array,
 ) -> tuple[Array, Array, Array, Array]:
-    """Return periodic neighbors while preserving tracked root branches.
+    """Return previous and following image positions and their physical masks.
 
-    Sequential polynomial solves keep each root in its previous slot locally,
-    but analytic continuation around a source loop can permute those slots.
-    The last-to-first edge therefore needs an explicit root assignment;
-    a plain ``roll`` can connect unrelated images exactly where a caustic is
-    enclosed. The 120 possible binary-root permutations are small enough to
-    score exhaustively once per trace. Ten-root traces use an exact subset
-    assignment with the same squared-distance objective.
+    Continuing the roots around a source enclosing a caustic can permute
+    their order. A simple ``roll`` could therefore join unrelated images.
+    Match the last phase to the first by minimising total squared distance,
+    testing all 120 permutations for a binary and using an exact subset
+    assignment for a triple.
     """
 
     first = image_limb[:, 0]

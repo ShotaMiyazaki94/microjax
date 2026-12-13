@@ -1,4 +1,8 @@
-"""Internal Kepler-equation solvers shared by trajectory submodules."""
+"""Kepler's equation for the Earth and binary-lens orbits.
+
+Both models use a fixed number of Newton steps. Each chooses a starting
+anomaly and an iteration count appropriate to its orbit.
+"""
 
 from __future__ import annotations
 
@@ -14,26 +18,13 @@ def solve_kepler_newton(
     n_iter: int = 10,
     init: str = "m_plus_esinm",
 ) -> Array:
-    """Solve ``M = E - e sin(E)`` using fixed-count Newton iterations.
+    """Solve ``M = E - ecc * sin(E)`` for the eccentric anomaly ``E``.
 
-    Parameters
-    ----------
-    M : float or Array
-        Mean anomaly.
-    ecc : float or Array
-        Eccentricity.
-    n_iter : int, optional
-        Number of Newton updates. Fixed iteration count keeps JIT/autodiff
-        behavior predictable.
-    init : {"m_plus_esinm", "parallax_empirical"}, optional
-        Initial guess recipe:
-        - ``"m_plus_esinm"``: ``E0 = M + e sin(M)``
-        - ``"parallax_empirical"``: ``E0 = M + sign(sin(M))*0.85*e``
-
-    Returns
-    -------
-    Array
-        Eccentric anomaly ``E`` with broadcasted shape of ``M`` and ``ecc``.
+    Pass the mean anomaly ``M`` in radians and eccentricity ``0 <= ecc < 1``.
+    The result is in radians with the broadcast shape of ``M`` and ``ecc``.
+    Newton's method takes ``n_iter`` steps from ``M + ecc * sin(M)`` by default.
+    With ``init="parallax_empirical"`` it starts at
+    ``M + 0.85 * ecc * sign(sin(M))``.
     """
     M = jnp.asarray(M)
     ecc = jnp.asarray(ecc, dtype=M.dtype)

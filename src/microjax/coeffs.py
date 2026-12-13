@@ -8,18 +8,30 @@
 # SPDX-FileCopyrightText: 2025 Shota Miyazaki
 # SPDX-License-Identifier: MIT
 
+"""Construct the polynomials for point-source images and critical curves.
+
+Eliminating the conjugate image coordinate gives a quintic for a binary
+or a degree-ten polynomial for a triple. Critical curves use a different
+polynomial obtained by fixing the phase of the shear. In each case the
+last axis lists coefficients in descending order.
+"""
 
 import jax.numpy as jnp
 
 
 def _stack_coefficients(coefficients):
-    """Keep the coefficient axis last for the batched root solver."""
+    """Collect coefficients along the last axis, preserving the source or phase axes."""
     # Stacking first preserves the floating-point results of the original JAX solve.
     return jnp.moveaxis(jnp.stack(coefficients), 0, -1)
 
 
 def _poly_coeffs_critical_triple(phi, a, r3, e1, e2):
-    """Return the sextic coefficients for the triple critical curves."""
+    """Return the sextic for one or more shear phases ``phi`` in radians.
+
+    The lenses have fractions ``e1``, ``e2`` and ``1-e1-e2`` at ``+a``, ``-a``
+    and the complex position ``r3``. Each phase yields six candidate points
+    on the critical curves in the binary midpoint frame.
+    """
     x = jnp.exp(-1j * phi)
 
     p_0 = x
@@ -44,10 +56,15 @@ def _poly_coeffs_critical_triple(phi, a, r3, e1, e2):
 
 
 def _poly_coeffs_triple_CM(w, a, r3, e1, e2):
-    """Return descending image coefficients and the three-body centre of mass.
+    """Construct the degree-ten image polynomial about the three-body centre of mass.
 
-    Inputs use the binary midpoint. Add shift_cm to the roots to return
-    to that frame before checking the lens equation.
+    Pass the source ``w`` and the complex third-lens position ``r3`` relative
+    to the binary midpoint. The fractions at ``+a`` and ``-a`` are ``e1`` and
+    ``e2``. In the centre-of-mass frame the mass-weighted positions sum to
+    zero, simplifying the deflection numerator.
+
+    Return the eleven descending coefficients and ``shift_cm``. Add this
+    shift to the roots to test them in the original lens equation.
     """
     eps1, eps2, eps3 = e2, e1, 1.0 - e1 - e2
     shift_cm = (eps1 * (-a) + eps2 * a + eps3 * r3.real) + 1j * (r3.imag * eps3)
@@ -134,7 +151,12 @@ def _poly_coeffs_triple_CM(w, a, r3, e1, e2):
 
 
 def _poly_coeffs_binary(w, a, e1):
-    """Return descending quintic coefficients for masses e1 at +a and 1-e1 at -a."""
+    """Eliminate the conjugate image coordinate from the binary lens equation.
+
+    ``w`` is relative to the lens midpoint, with mass fractions ``e1`` at
+    ``+a`` and ``1-e1`` at ``-a``. Each source yields six coefficients.
+    The five roots still need to be checked against the lens equation.
+    """
     a2 = a * a
     a3 = a2 * a
     a4 = a2 * a2
@@ -179,7 +201,12 @@ def _poly_coeffs_binary(w, a, e1):
 
 
 def _poly_coeffs_critical_binary(phi, a, e1):
-    """Return the quartic coefficients for the binary critical curves."""
+    """Return the quartic for a binary critical curve at shear phase ``phi``.
+
+    For mass fractions ``m_j`` at ``z_j = ±a``, solve
+    ``sum(m_j / (z - z_j)**2) = exp(-1j * phi)`` for ``z``. Each phase gives
+    four midpoint-frame positions where the Jacobian determinant vanishes.
+    """
     p_0 = jnp.exp(-1j * phi)
     p_1 = jnp.zeros_like(phi)
     p_2 = -2 * a**2 * p_0 - 1.0

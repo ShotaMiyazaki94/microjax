@@ -1,13 +1,6 @@
-"""Image-plane geometry used before numerical area integration.
+"""Locate the image regions that contribute to a finite-source integral.
 
-Flow
-----
-``limb.calc_source_limb`` maps sampled source-boundary points to image roots.
-``topology.track_limb_images`` joins those roots into branches, optionally
-groups narrow planetary branches into local charts, and produces radial support
-intervals.  ``mapping.distance_from_source`` maps a quadrature node back to its
-source-centred radius for non-uniform brightness profiles.
-
-This layer may depend on point-source lens geometry, but never on quadrature
-rules or the high-level light-curve scheduler.
+The limb solver maps source angles to image positions. Tracking those
+images gives the radial intervals to integrate. For a nonuniform source,
+the lens equation maps each quadrature node back to a source radius.
 """

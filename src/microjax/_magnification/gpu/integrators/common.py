@@ -1,4 +1,4 @@
-"""Shared fixed-shape result types and integration conventions."""
+"""Share precision choices and diagnostics across GPU flux integrators."""
 
 from typing import NamedTuple
 
@@ -11,7 +11,11 @@ SEQUENTIAL_RADIAL_CHUNK_SIZE = 8
 
 
 class BoundaryMagnificationResult(NamedTuple):
-    """Magnification plus the numerical error estimate and status bit mask."""
+    """Return magnification, an absolute error estimate, and status bits.
+
+    The status combines angular and radial diagnostics. A pass without an
+    error estimate, such as Cartesian strip integration, reports ``NaN`` for it.
+    """
 
     magnification: Array
     estimated_error: Array
@@ -19,7 +23,7 @@ class BoundaryMagnificationResult(NamedTuple):
 
 
 def integration_dtypes(w_center: complex) -> tuple[jnp.dtype, jnp.dtype]:
-    """Return the real and complex dtypes used by boundary integration."""
+    """Choose real and complex working types from the precision of the source position."""
 
     real_dtype = jnp.asarray(w_center).real.dtype
     complex_dtype = jnp.complex64 if real_dtype == jnp.float32 else jnp.complex128
@@ -29,7 +33,7 @@ def integration_dtypes(w_center: complex) -> tuple[jnp.dtype, jnp.dtype]:
 def unwrap_boundary_result(
     result: BoundaryMagnificationResult, return_info: bool, fatal_statuses: int
 ) -> Array | BoundaryMagnificationResult:
-    """Return diagnostics on request; otherwise map fatal status to ``nan``."""
+    """Return full diagnostics or the magnification with fatal failures set to NaN."""
 
     if return_info:
         return result

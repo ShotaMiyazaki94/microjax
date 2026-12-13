@@ -1,4 +1,9 @@
-"""GPU trajectory evaluation: compact sources and integrate image boundaries."""
+"""Evaluate finite-source magnification along a trajectory on the GPU.
+
+Use the hexadecapole approximation where the caustic checks permit it.
+Group the remaining positions into batches for image-plane integration,
+then restore the original trajectory order.
+"""
 
 from functools import partial
 
@@ -33,13 +38,11 @@ _FAST_RADIAL_INTERVAL_CAPACITY = 40
 
 
 def _tiled_vmap_active_scalar(func, data, n_active, tile_size):
-    """Map a scalar-output function over only the active prefix of ``data``.
+    """Evaluate a scalar function in tiles over the first ``n_active`` rows.
 
-    ``data`` keeps a static leading dimension for JIT compilation, while
-    ``n_active`` is a dynamic scalar. Entire inactive tiles are skipped with
-    one ``lax.cond`` per tile. A partially active final tile is evaluated in
-    full, so the amount of deliberate over-computation is bounded by
-    ``tile_size - 1`` rather than by the complete compacted buffer.
+    The buffer size stays fixed during JIT execution. Skip whole inactive
+    tiles and evaluate the last partially filled tile in full. Only the
+    active prefix of the returned vector is meaningful.
     """
 
     if tile_size <= 0:
@@ -56,6 +59,7 @@ def _tiled_vmap_active_scalar(func, data, n_active, tile_size):
     starts = jnp.arange(tiles.shape[0], dtype=jnp.int32) * tile_size
 
     def evaluate_tile(inputs):
+        """Skip a tile when its first row lies beyond the active prefix."""
         start, tile = inputs
         return lax.cond(
             start < n_active,
@@ -78,7 +82,11 @@ def _triple_prefilter(
     r3: float,
     psi: float,
 ) -> tuple[Array, Array]:
-    """Return the triple-lens multipole baseline and acceptance mask."""
+    """Return a hexadecapole estimate and a boolean acceptance mask per source.
+
+    Shift the trajectory from the binary centre of mass to the midpoint
+    frame for both the point-source solve and the caustic proximity test.
+    """
 
     lens = triple_lens_geometry(s, q, q3, r3, psi)
     w_points_shifted = w_points - lens.shifted
@@ -112,7 +120,11 @@ def _triple_prefilter(
 
 
 def _select_full_points(w_points: Array, accepted: Array) -> tuple[Array, Array, Array]:
-    """Compact rejected trajectory samples into a static selection buffer."""
+    """Pack positions that need integration at the front of a fixed-size array.
+
+    Return positions, their original indices, and the active count. Padding
+    duplicates a valid input position but carries an index one past the end.
+    """
 
     sentinel = w_points.shape[0]
     n_active = jnp.sum(~accepted, dtype=jnp.int32)
@@ -134,7 +146,7 @@ def _scatter_full_values(
     indices: Array,
     full_values: Array,
 ) -> Array:
-    """Scatter compact full solves without letting sentinels hit index zero."""
+    """Restore trajectory order and discard padded values in an extra slot."""
 
     with_sentinel = jnp.concatenate((multipole, jnp.zeros_like(multipole[:1])))
     with_sentinel = with_sentinel.at[indices].set(full_values)
@@ -142,7 +154,11 @@ def _scatter_full_values(
 
 
 def _validated_magnification(result):
-    """Keep best-effort values unless a structural boundary check failed."""
+    """Keep finite one-pass estimates unless a root or geometry check failed.
+
+    An error estimate above tolerance alone does not trigger a retry or
+    invalidate a GPU light-curve sample.
+    """
 
     structural_failure = (
         result.status
@@ -153,7 +169,7 @@ def _validated_magnification(result):
 
 
 def _boundary_options(config):
-    """Fixed integration settings shared by both lens models and brightness profiles."""
+    """Set up one fixed radial pass per source with diagnostics enabled."""
     return dict(
         Nlimb=config.n_limb,
         margin_r=_BOUNDARY_MARGIN_R,
@@ -168,7 +184,7 @@ def _boundary_options(config):
 
 
 def _integrate_selected(w_points, multipole, accepted, boundary, config):
-    """Replace the multipole estimate only where a full integral is needed."""
+    """Integrate rejected samples in batches and restore their trajectory indices."""
     if w_points.shape[0] == 0:
         return multipole
     full_points, indices, n_active = _select_full_points(w_points, accepted)
@@ -190,38 +206,16 @@ def mag_binary(
     u1: float = 0.0,
     config: BinaryMagConfig = DEFAULT_BINARY_CONFIG,
 ) -> Array:
-    """Compute finite-source magnification for a binary lens.
+    """Return one binary-lens magnification per complex position in ``w_points``.
 
-    Parameters
-    ----------
-    w_points
-        Complex source positions. The real and imaginary parts are the two
-        source-plane coordinates in Einstein-radius units.
-    rho
-        Angular source radius in Einstein-radius units.
-    s
-        Projected binary-lens separation.
-    q
-        Mass ratio of the second lens to the first.
-    u1
-        Linear limb-darkening coefficient. Use zero for a uniform source.
-    config
-        Source-boundary sampling and GPU scheduling configuration. The
-        default is recommended for normal use. Scheduler settings change static
-        JAX shapes and therefore trigger separate compilation.
+    Use the binary centre of mass as the origin, with the secondary on the
+    positive real axis. Supply source radius ``rho`` and separation ``s`` in
+    Einstein radii and mass ratio ``q = m2/m1``. The linear limb-darkening
+    coefficient ``u1`` and batch settings in ``config`` are static under JIT.
 
-    Returns
-    -------
-    Array
-        Magnification at each input source position. A value is ``NaN`` when
-        microJAX cannot construct a valid image boundary or integration region.
-
-    Notes
-    -----
-    The function uses a fast approximation away from caustics and a full
-    image-boundary integration where needed. The full calculation uses a fixed
-    amount of work and is not automatically repeated with more expensive
-    settings. Returned finite values do not carry a guaranteed error bound.
+    Positions that fail the hexadecapole checks use 19 radial nodes per
+    interval. A failed boundary or image-region check produces ``NaN``.
+    A finite result has no guaranteed error bound.
     """
 
     multipole, accepted, _, _ = _binary_prefilter(w_points, rho, u1, s, q)
@@ -238,6 +232,7 @@ def mag_binary(
     )
 
     def boundary(w):
+        """Integrate a binary image with the selected source brightness law."""
         if u1 == 0.0:
             result = mag_uniform_boundary(w, rho, **options)
         else:
@@ -265,39 +260,17 @@ def mag_triple(
     u1: float = 0.0,
     config: TripleMagConfig = DEFAULT_TRIPLE_CONFIG,
 ) -> Array:
-    """Compute finite-source magnification for a triple lens.
+    """Return one triple-lens magnification per complex position in ``w_points``.
 
-    Parameters
-    ----------
-    w_points
-        Complex source positions in Einstein-radius units.
-    rho
-        Angular source radius in Einstein-radius units.
-    s, q
-        Separation and mass ratio of the first two lenses.
-    q3
-        Mass of the third lens relative to the first.
-    r3, psi
-        Distance and position angle of the third lens.
-    u1
-        Linear limb-darkening coefficient. Use zero for a uniform source.
-    config
-        Source-boundary sampling and GPU scheduling configuration. The
-        default is recommended for normal use. Scheduler settings change static
-        JAX shapes and therefore trigger separate compilation.
+    Use the binary conventions of ``mag_binary`` for ``s``, ``q`` and ``u1``.
+    Positions and ``rho`` use the Einstein radius of the total mass. The
+    third lens has ``q3 = m3/m1`` and lies at ``r3 * exp(1j*psi)`` relative
+    to the binary midpoint. The source origin remains the binary centre of mass.
 
-    Returns
-    -------
-    Array
-        Magnification at each input source position. A value is ``NaN`` when
-        microJAX cannot construct a valid image boundary or integration region.
-
-    Notes
-    -----
-    The function uses a fast approximation away from caustics and a full
-    image-boundary integration where needed. Small isolated images are handled
-    in coordinates centred near those images to avoid loss of angular
-    resolution. Returned finite values do not carry a guaranteed error bound.
+    Positions that fail the hexadecapole checks use 31 radial nodes per
+    interval. Local polar coordinates resolve small isolated images. For a
+    uniform disk the value uses a sharp limb and the derivative uses a smooth
+    taper. A failed boundary or image-region check produces ``NaN``.
     """
 
     multipole, accepted = _triple_prefilter(w_points, rho, u1, s, q, q3, r3, psi)
@@ -313,6 +286,7 @@ def mag_triple(
     )
 
     def boundary(w):
+        """Integrate a triple-lens image with the selected source brightness law."""
         if u1 == 0.0:
             result = mag_uniform_triple_boundary(w, rho, fixed_radial_order=31, **options)
         else:

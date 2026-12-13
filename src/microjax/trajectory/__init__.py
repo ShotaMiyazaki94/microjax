@@ -1,4 +1,9 @@
-"""Trajectory utilities for microJAX."""
+"""Source trajectories with annual parallax and binary-lens orbital motion.
+
+Add the parallax offsets to the along-track and transverse coordinates.
+For a moving binary, rotate the resulting sky positions into the lens
+frame and evaluate each epoch at its projected separation.
+"""
 
 from .lom import (
     circular_orbital_motion_3d,

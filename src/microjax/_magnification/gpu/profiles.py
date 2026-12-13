@@ -1,7 +1,4 @@
-"""Axisymmetric source-brightness profiles for boundary integration.
-
-Linear limb darkening with finite derivatives on inactive intervals.
-"""
+"""Evaluate the linear limb-darkening law at normalized source radii."""
 
 import jax.numpy as jnp
 from typing import Union
@@ -10,10 +7,12 @@ Array = jnp.ndarray
 
 
 def linear_limb_intensity(d: Union[float, Array], u1: float = 0.0) -> Union[float, Array]:
-    """Safe normalized linear limb intensity for exact inside intervals.
+    """Return the specific intensity at distance ``d`` in source radii.
 
-    The boundary-root integrator differentiates the moving interval endpoints;
-    its sine-squared coordinate has zero Jacobian at the limb.
+    The integral over the unit disk is one. At the limb the intensity
+    retains its limiting value and the distance derivative is set to zero.
+    Moving arc endpoints supply the boundary term. Outside the disk the
+    intensity vanishes.
     """
 
     d = jnp.asarray(d)

@@ -1,7 +1,8 @@
-"""Ehrlich–Aberth solvers for polynomials in descending coefficient order.
+"""Solve polynomials for lens images, critical curves and source-limb crossings.
 
-The general solver stops at a tolerance. Self-inversive boundary polynomials
-use fixed iteration counts. Both differentiate simple roots implicitly.
+The general Ehrlich–Aberth solver iterates to a tolerance. The GPU
+ring calculation uses fixed iteration counts for self-inversive
+polynomials. All variants differentiate simple roots implicitly.
 """
 
 from functools import partial
@@ -35,7 +36,7 @@ def _as_complex(x: jax.Array) -> jax.Array:
 
 
 def _cauchy_radius(coeffs: jax.Array) -> jax.Array:
-    """Initial radius 1 + max |c_i / c_0|, guarded for small leading coefficients."""
+    """Bound root moduli by ``1 + max |c_i / c_0|``, flooring the denominator at machine epsilon."""
     eps = jnp.finfo(coeffs.real.dtype).eps
     denom = jnp.maximum(jnp.abs(coeffs[..., 0]), eps)
     return 1.0 + jnp.max(jnp.abs(coeffs[..., 1:]) / denom[..., None], axis=-1)
@@ -47,7 +48,12 @@ def _ea_step(
     dcoeffs: jax.Array,
     eps: float,
 ) -> Tuple[jax.Array, jax.Array]:
-    """Return updated roots and the correction used to test convergence."""
+    """Update all roots simultaneously and return their complex corrections.
+
+    The reciprocal separations couple the Newton steps so that different
+    estimates can converge to distinct roots. When the corrected denominator
+    is smaller than ``eps``, use the ordinary Newton step for that root.
+    """
     f = jnp.polyval(coeffs, roots)
     fp = jnp.polyval(dcoeffs, roots)
     # Pairwise differences and reciprocal sum
@@ -64,7 +70,12 @@ def _ea_step(
 def _poly_roots_EA_self_inversive_impl(
     coeffs: jax.Array, iterations: int
 ) -> jax.Array:
-    """Solve one self-inversive polynomial with a static EA iteration count."""
+    """Start just outside the unit circle and take a fixed number of steps.
+
+    Angular boundary roots occur on the unit circle or in reciprocal
+    conjugate pairs. Offset the initial phases by a quarter of a grid
+    spacing and return every root for the caller to classify.
+    """
 
     coeffs = _as_complex(coeffs)
     n = coeffs.shape[0] - 1
@@ -77,6 +88,7 @@ def _poly_roots_EA_self_inversive_impl(
     eps = jnp.finfo(initial_roots.real.dtype).eps * 10.0
 
     def step(_, roots):
+        """Advance every root, including those already close to convergence."""
         updated, _ = _ea_step(roots, coeffs, derivative_coeffs, eps)
         return updated
 
@@ -84,7 +96,13 @@ def _poly_roots_EA_self_inversive_impl(
 
 
 def _root_jvp(solver, primals, tangents):
-    """Differentiate P(z) = 0 at each simple root, giving dz = -dP(z) / P'(z)."""
+    """Differentiate the equation ``P(z) = 0`` at each simple root.
+
+    For coefficient perturbations ``dcoeffs``, the Vandermonde product
+    evaluates ``dP(z)`` at the roots in descending power order. The root
+    tangent is ``-dP(z) / P'(z)``. Initial guesses and iteration settings
+    only affect the numerical solve. Repeated roots make this rule singular.
+    """
     roots = solver(*primals)
     coeffs, dcoeffs = _as_complex(primals[0]), _as_complex(tangents[0])
     derivative = jnp.polyval(jnp.polyder(coeffs), roots)
@@ -95,13 +113,19 @@ def _root_jvp(solver, primals, tangents):
 
 @custom_jvp
 def poly_roots_EA_self_inversive_fixed(coeffs: jax.Array) -> jax.Array:
-    """Solve one self-inversive polynomial in 32 fixed Ehrlich–Aberth steps."""
+    """Solve one self-inversive polynomial in 32 Ehrlich–Aberth steps.
+
+    Pass ``n+1`` coefficients in descending order. The result contains all
+    ``n`` complex roots, including those off the unit circle. In the ring
+    integrator only validated unit-circle roots mark limb crossings.
+    """
 
     return _poly_roots_EA_self_inversive_impl(coeffs, _FIXED_EA_ITERATIONS)
 
 
 @poly_roots_EA_self_inversive_fixed.defjvp
 def _poly_roots_EA_self_inversive_fixed_jvp(primals, tangents):
+    """Apply the implicit derivative to the roots from the 32-step solve."""
     return _root_jvp(poly_roots_EA_self_inversive_fixed, primals, tangents)
 
 
@@ -109,17 +133,24 @@ def _poly_roots_EA_self_inversive_fixed_jvp(primals, tangents):
 def poly_roots_EA_self_inversive_robust_fixed(
     coeffs: jax.Array,
 ) -> jax.Array:
-    """Solve one difficult polynomial with 40 fixed EA steps."""
+    """Solve one self-inversive polynomial with 40 Ehrlich–Aberth steps.
+
+    The extra steps allow more time for closely spaced roots to separate.
+    Inputs and outputs follow :func:`poly_roots_EA_self_inversive_fixed`.
+    The caller still needs to check residuals.
+    """
 
     return _poly_roots_EA_self_inversive_impl(coeffs, _ROBUST_EA_ITERATIONS)
 
 
 @poly_roots_EA_self_inversive_robust_fixed.defjvp
 def _poly_roots_EA_self_inversive_robust_fixed_jvp(primals, tangents):
+    """Apply the same implicit derivative after the longer 40-step solve."""
     return _root_jvp(poly_roots_EA_self_inversive_robust_fixed, primals, tangents)
 
 
 def _batched_roots(solver, coeffs):
+    """Flatten the leading axes for a vectorized solve and restore them around the root axis."""
     ncoeffs = coeffs.shape[-1]
     roots = jax.vmap(solver)(coeffs.reshape((-1, ncoeffs)))
     return roots.reshape(coeffs.shape[:-1] + (ncoeffs - 1,))
@@ -127,13 +158,21 @@ def _batched_roots(solver, coeffs):
 
 @jit
 def poly_roots_self_inversive_fixed(coeffs: jax.Array) -> jax.Array:
-    """Vectorize the fixed self-inversive solver over coefficient batches."""
+    """Apply the 32-step self-inversive solver across a batch of polynomials.
+
+    For descending coefficients of shape ``(..., n+1)``, return roots of
+    shape ``(..., n)``. Each batch entry is solved independently.
+    """
     return _batched_roots(poly_roots_EA_self_inversive_fixed, coeffs)
 
 
 @jit
 def poly_roots_self_inversive_robust_fixed(coeffs: jax.Array) -> jax.Array:
-    """Vectorize the robust fixed solver over coefficient batches."""
+    """Apply the 40-step self-inversive solver across a batch of polynomials.
+
+    The coefficient and root axes follow :func:`poly_roots_self_inversive_fixed`.
+    All members of the batch use the longer iteration count.
+    """
     return _batched_roots(poly_roots_EA_self_inversive_robust_fixed, coeffs)
 
 
@@ -144,15 +183,19 @@ def poly_roots_EA(
     tol: float = 1e-12,
     max_iter: int = _DEFAULT_MAX_ITER,
 ) -> jax.Array:
-    """Find all roots of a single polynomial using the Ehrlich–Aberth method.
+    """Find all roots of one polynomial by simultaneous Ehrlich–Aberth iteration.
 
-    Pass a real or complex coefficient vector of length ``n+1`` and,
-    optionally, ``n`` complex initial guesses. The default initial guesses
-    lie on a circle given by the Cauchy bound. Iteration stops at the
-    absolute update tolerance ``tol`` or after ``max_iter`` steps.
+    Pass ``n+1`` real or complex coefficients in descending power order and
+    optionally ``n`` complex initial guesses. The default guesses lie on a
+    circle whose radius comes from the Cauchy bound.
 
-    The result contains ``n`` complex roots in unspecified order. JAX
-    differentiates simple roots implicitly.
+    Each root stops moving once its absolute correction is at most ``tol``.
+    After ``max_iter`` steps the function returns the current estimates even
+    if some have yet to converge. For nearly real coefficients, imaginary
+    parts smaller than ``10 * tol`` are set to zero.
+
+    The result contains ``n`` complex roots in unspecified order. Derivatives
+    assume simple roots and can become large near a repeated root.
     """
     coeffs = _as_complex(coeffs)
     n = coeffs.shape[0] - 1
@@ -170,10 +213,12 @@ def poly_roots_EA(
     eps = jnp.finfo(initial_roots.real.dtype).eps * 10
 
     def cond_fun(carry):
+        """Continue while a root is unresolved and iterations remain."""
         it, roots, done = carry
         return jnp.logical_and(it < max_iter, jnp.any(~done))
 
     def body_fun(carry):
+        """Freeze converged roots while retaining their effect on the other updates."""
         it, roots, done = carry
         new_roots, update = _ea_step(roots, coeffs, dcoeffs, eps)
         done_now = jnp.abs(update) <= tol
@@ -185,6 +230,7 @@ def poly_roots_EA(
 
     # Suppress tiny imaginary parts only for nearly real polynomials.
     def clean(r):
+        """Drop roundoff-sized imaginary parts of roots near the real axis."""
         imag = jnp.where(jnp.abs(r.imag) < 10 * tol, 0.0, r.imag)
         return r.real + 1j * imag
 
@@ -194,6 +240,7 @@ def poly_roots_EA(
 
 @poly_roots_EA.defjvp
 def _poly_roots_EA_jvp(primals, tangents):
+    """Differentiate the final roots independently of the iteration count."""
     return _root_jvp(poly_roots_EA, primals, tangents)
 
 
@@ -206,8 +253,9 @@ def poly_roots_EA_multi(
 ) -> jax.Array:
     """Apply :func:`poly_roots_EA` to each row of a ``(batch, n+1)`` matrix.
 
-    The result has shape ``(batch, n)``. Set ``custom_init=True`` to supply
-    ``initial_roots_matrix`` with the same shape as the result.
+    The result has shape ``(batch, n)``. To seed each polynomial separately,
+    set ``custom_init=True`` and pass ``initial_roots_matrix`` with that shape.
+    The tolerance and iteration limit are shared across the batch.
     """
     if custom_init:
         return jax.vmap(lambda c, r: poly_roots_EA(c, r, tol, max_iter))(coeffs_matrix, initial_roots_matrix)
@@ -221,12 +269,15 @@ def poly_roots(
     custom_init: bool = False,
     roots_init: Optional[jax.Array] = None,
 ) -> jax.Array:
-    """Return the complex roots of one polynomial or a batch, in unspecified order.
+    """Return the complex roots of one polynomial or a batch in unspecified order.
 
-    Coefficients have shape ``(..., n+1)`` for degree ``n``. Supply the
-    highest power first. The result has shape ``(..., n)``. To start from
-    known roots, set ``custom_init=True`` and pass ``roots_init`` with the
-    same shape as the result.
+    Supply coefficients of shape ``(..., n+1)``, highest power first. The
+    result has shape ``(..., n)``. Set ``custom_init=True`` to supply guesses
+    in ``roots_init`` with the same shape as the result. To control the
+    tolerance or iteration limit, use :func:`poly_roots_EA_multi`.
+
+    When solving a lens polynomial, check the roots against the original
+    lens equation before treating them as physical images.
     """
     ncoeffs = coeffs.shape[-1]
     output_shape = coeffs.shape[:-1] + (ncoeffs - 1,)
