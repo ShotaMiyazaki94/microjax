@@ -38,7 +38,8 @@ For the calculation behind each point, see
    :caption: Numerical methods
    :maxdepth: 1
 
-   CPU finite-source integration <finite_source_cpu>
+   Finite-source algorithm <finite_source_cpu>
+   Implementation details <finite_source_implementation>
    benchmarks
 
 .. toctree::

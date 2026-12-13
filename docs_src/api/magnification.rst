@@ -184,7 +184,7 @@ The GPU returns ``NaN`` for detected failures. Only the CPU supports
      - Effect
    * - ``n_limb``
      - Sets the resolution of the limb trace. The
-       :ref:`quadrature order per interval <finite-source-gpu>` stays fixed.
+       :ref:`quadrature order per interval <cpu-gpu-rules>` stays fixed.
    * - ``source_tile_size``
      - Number of full finite-source positions evaluated together.
    * - ``radial_chunk_size``

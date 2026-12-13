@@ -85,3 +85,32 @@ the derivative by :math:`F_s` to obtain the response in flux units.
 
 The :doc:`binary and triple examples <examples/index>` plot all seven
 binary or ten triple derivatives.
+
+.. _cpu-crossing-derivatives:
+
+How the image boundaries move
+-----------------------------
+
+In the :doc:`CPU finite-source integral <finite_source_cpu>`, each
+cut enters and leaves the images at positions that depend on the
+model parameters. Let :math:`\ell` be distance along a cut, and
+:math:`p` a parameter such as :math:`\rho`. At each crossing the lens
+map :math:`\mathcal L` takes the image point :math:`z(\ell)` to the
+source limb, so
+
+.. math::
+
+   H(\ell,p)=|\mathcal L(z(\ell))-w_c|^2-\rho^2=0.
+
+For a simple crossing, ``real_crossings`` in ``line_roots.py``
+differentiates this equation implicitly,
+
+.. math::
+
+   \frac{d\ell}{dp}=-\frac{\partial H/\partial p}{\partial H/\partial \ell}.
+
+At a tangency the roots merge and the denominator vanishes.
+The CPU differentiates through the selected cuts and panels.
+A small parameter change can alter that selection. Near a caustic,
+check derivatives against an independent calculation even if the
+:ref:`flux integrals have converged <cpu-convergence>`.
