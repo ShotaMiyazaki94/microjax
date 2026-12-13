@@ -5,8 +5,10 @@ departure from uniform motion at a reference epoch. Add the offsets as
 ``tau = (t - t0) / tE + delta_tau`` and ``beta = u0 + delta_beta``.
 """
 
-from typing import Tuple, Union
+from __future__ import annotations
+
 from importlib import resources
+from typing import Tuple, Union
 
 import jax
 from jax import lax
@@ -16,6 +18,7 @@ import numpy as np
 from ._kepler import solve_kepler_newton
 
 Array = jnp.ndarray
+
 
 def peri_vernal(tref: Union[float, Array]) -> Tuple[Array, Array]:
     """Find the perihelion nearest ``tref`` and the following vernal equinox.
@@ -41,18 +44,15 @@ def peri_vernal(tref: Union[float, Array]) -> Tuple[Array, Array]:
     imin = jnp.argmin(dperi)
     return peris[imin], vernals[imin]
 
+
 def getpsi(phi: Union[float, Array], ecc: float) -> Array:
     """Convert mean anomaly ``phi`` to eccentric anomaly ``psi`` in radians.
 
     Five Newton steps solve ``psi - ecc * sin(psi) = phi`` for Earth's
     orbit. Pass a floating-point scalar or array and ``0 <= ecc < 1``.
     """
-    return solve_kepler_newton(
-        phi,
-        ecc,
-        n_iter=5,
-        init="parallax_empirical",
-    )
+    return solve_kepler_newton(phi, ecc)
+
 
 def prepare_projection_basis(rotaxis_deg: float, psi_offset: float, RA: float, Dec: float) -> Tuple[Array, Array, Array]:
     """Build the orbital rotation and the target's tangent-plane basis.
@@ -65,37 +65,15 @@ def prepare_projection_basis(rotaxis_deg: float, psi_offset: float, RA: float, D
     vectors to equatorial coordinates. The two unit vectors point towards
     increasing declination and right ascension, respectively.
     """
-    # orbital frame -> ecliptic frame
-    # psi_offset is an angle from perihelion to vernal equinox
-    # (rotate about the z-axis to align with the x-axis with the vernal)
-    Rz = jnp.array([
-        [jnp.cos(-psi_offset), -jnp.sin(-psi_offset), 0],
-        [jnp.sin(-psi_offset),  jnp.cos(-psi_offset), 0],
-        [0,                   0,                    1]
-    ])
-    # ecliptic -> equatorial (rotate about x-axis)
-    # rotaxis is an inclunation angle from equational to ecliptic frame
+    # Align the x axis with the vernal equinox, then tilt the ecliptic.
+    c, s = jnp.cos(psi_offset), jnp.sin(psi_offset)
+    Rz = jnp.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
     rotaxis = jnp.deg2rad(rotaxis_deg)
-    Rx = jnp.array([
-        [1, 0,               0],
-        [0, jnp.cos(rotaxis), -jnp.sin(rotaxis)],
-        [0, jnp.sin(rotaxis),  jnp.cos(rotaxis)]
-    ])
-    R = Rx @ Rz
+    c, s = jnp.cos(rotaxis), jnp.sin(rotaxis)
+    Rx = jnp.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+    north, east = get_north_east(RA, Dec)
+    return Rx @ Rz, north, east
 
-    alpha, delta = jnp.deg2rad(RA), jnp.deg2rad(Dec)
-    los = jnp.array([
-        jnp.cos(alpha) * jnp.cos(delta),
-        jnp.sin(alpha) * jnp.cos(delta),
-        jnp.sin(delta)
-    ])
-    z_eq = jnp.array([0.0, 0.0, 1.0])
-    east = jnp.cross(z_eq, los)
-    east /= jnp.linalg.norm(east)
-    north = jnp.cross(los, east)
-    north /= jnp.linalg.norm(north)
-
-    return R, north, east
 
 def project_earth_position(
     t: Union[float, Array],
@@ -116,19 +94,15 @@ def project_earth_position(
     in the second. A scalar time gives one column.
     """
     t = jnp.atleast_1d(t)
-    N = t.shape[0]
     phi = 2.0 * jnp.pi * (t - tperi) / period
     psi = getpsi(phi, ecc)
 
-    # Sun-centered position, x-axis aligning with perihelion, z-axis aligning with ecliptic north 
+    # The orbital x axis points towards perihelion.
     x_orb = jnp.cos(psi) - ecc
     y_orb = jnp.sin(psi) * jnp.sqrt(1.0 - ecc**2)
-    r_orb = jnp.array([x_orb, y_orb, jnp.zeros(N)])
-    r_eq = R @ r_orb # (3, N) shape
+    r_eq = R[:, :2] @ jnp.stack([x_orb, y_orb])
+    return jnp.stack([north, east]) @ r_eq
 
-    q_north = jnp.dot(north, r_eq)
-    q_east = jnp.dot(east, r_eq)
-    return jnp.array([q_north, q_east])
 
 def set_parallax(
     tref: float,
@@ -154,23 +128,17 @@ def set_parallax(
     (AU/day) at ``tref``. A centred difference at ``tref ± dt`` days
     estimates the velocity.
     """
-    info_0 = peri_vernal(tref)
-    info = jnp.where(tperi * tvernal == 0,
-                     jnp.array(info_0),
-                     jnp.array([tperi, tvernal]))
-    tperi, tvernal = info
+    tperi, tvernal = jnp.where(tperi * tvernal == 0, jnp.array(peri_vernal(tref)), jnp.array([tperi, tvernal]))
     phi_offset = 2 * jnp.pi * (tvernal - tperi) / period
     psi_offset = getpsi(phi_offset, ecc)
-    costh = (jnp.cos(psi_offset) - ecc) / (1 - ecc * jnp.cos(psi_offset))
-    sinth = jnp.sqrt(1.0 - ecc**2) * jnp.sin(psi_offset) / (1 - ecc * jnp.cos(psi_offset))
-    f_rot = jnp.mod(jnp.arctan2(sinth, costh), 2 * jnp.pi)
+    f_rot = jnp.arctan2(jnp.sqrt(1.0 - ecc**2) * jnp.sin(psi_offset), jnp.cos(psi_offset) - ecc)
     R, north, east = prepare_projection_basis(rotaxis_deg, f_rot, RA, Dec)
-    qne0 = project_earth_position(tref, tperi, period, ecc, R, north, east)
-    qne1 = project_earth_position(tref - dt, tperi, period, ecc, R, north, east)
-    qne2 = project_earth_position(tref + dt, tperi, period, ecc, R, north, east)
-    vne0 = 0.5 * (qne2 - qne1) / dt
-    parallax_params = (qne0, vne0, R, north, east, tref, tperi, period, ecc)
-    return parallax_params
+    times = jnp.array([tref - dt, tref, tref + dt])
+    positions = project_earth_position(times, tperi, period, ecc, R, north, east)
+    qne0 = positions[:, 1:2]
+    vne0 = (positions[:, 2:] - positions[:, :1]) / (2 * dt)
+    return qne0, vne0, R, north, east, tref, tperi, period, ecc
+
 
 def compute_parallax(
     t: Union[float, Array],
@@ -188,12 +156,8 @@ def compute_parallax(
     """
     qne0, vne0, R, north, east, tref, tperi, period, ecc = parallax_params
     qne = project_earth_position(t, tperi, period, ecc, R, north, east)
-    dt_ref = t - tref
-    # Vectorized form equivalent to the original comprehension over i in {0,1}
-    qne_delta = qne - (qne0 + vne0 * dt_ref)
-    dtn = piEN * qne_delta[0] + piEE * qne_delta[1]
-    dum = piEN * qne_delta[1] - piEE * qne_delta[0]
-    return dtn, dum
+    dN, dE = qne - (qne0 + vne0 * (jnp.asarray(t) - tref))
+    return piEN * dN + piEE * dE, piEN * dE - piEE * dN
 
 
 # ---------------------------------------------------------------------------
@@ -233,8 +197,7 @@ def load_horizons_vectors_file(path: str) -> np.ndarray:
 
                 try:
                     t = float(parts[0])
-                    x = float(parts[2]); y = float(parts[3]); z = float(parts[4])
-                    vx = float(parts[5]); vy = float(parts[6]); vz = float(parts[7])
+                    x, y, z, vx, vy, vz = map(float, parts[2:8])
                 except ValueError:
                     continue
 
@@ -302,17 +265,10 @@ def interp_uniform_linear(xq, x0, dt, y):
 
 def get_north_east(RA_deg, Dec_deg):
     """Return ``(north, east)`` unit vectors at ICRS coordinates in degrees."""
-    lam = jnp.deg2rad(RA_deg)
-    bet = jnp.deg2rad(Dec_deg)
-
-    pole = jnp.array([0.0, 0.0, 1.0], dtype=lam.dtype)
-    los = jnp.array(
-        [jnp.cos(lam) * jnp.cos(bet), jnp.sin(lam) * jnp.cos(bet), jnp.sin(bet)],
-        dtype=lam.dtype,
-    )
-    east = jnp.cross(pole, los)
-    east = east / jnp.linalg.norm(east)
-    north = jnp.cross(los, east)
+    ra, dec = jnp.deg2rad(RA_deg), jnp.deg2rad(Dec_deg)
+    ca, sa = jnp.cos(ra), jnp.sin(ra)
+    north = jnp.array([-ca * jnp.sin(dec), -sa * jnp.sin(dec), jnp.cos(dec)])
+    east = jnp.array([-sa, ca, 0.0])
     return north, east
 
 
@@ -414,6 +370,7 @@ class EarthOrbitalParallaxProjector:
         return obj
 
 
+@jax.jit
 def earth_orbital_parallax_offsets(t, piEN, piEE, P: EarthOrbitalParallaxProjector):
     """Compute geocentric offsets for a vector of full Julian dates ``t``.
 
@@ -423,6 +380,8 @@ def earth_orbital_parallax_offsets(t, piEN, piEE, P: EarthOrbitalParallaxProject
     ``delta_beta = piEN * dE - piEE * dN``. Both have the shape of ``t``.
     """
     t = jnp.asarray(t, dtype=P.tref.dtype)
+    shape = t.shape
+    t = t.ravel()
 
     if P.use_HJD:
         t_eval = light_time_corrected_time(
@@ -436,14 +395,14 @@ def earth_orbital_parallax_offsets(t, piEN, piEE, P: EarthOrbitalParallaxProject
     r_t = rv_t[:, :3]
 
     E_t = -jnp.stack([r_t @ P.sky_east, r_t @ P.sky_north], axis=-1)
-    ds = -((P.E_ref[None] - E_t) + P.V_ref[None] * (t - P.tref)[:, None])
+    ds = E_t - P.E_ref - P.V_ref * (t - P.tref)[:, None]
 
     d_tau = piEN * ds[:, 1] + piEE * ds[:, 0]
     d_beta = -piEE * ds[:, 1] + piEN * ds[:, 0]
-    return d_tau, d_beta
+    return d_tau.reshape(shape), d_beta.reshape(shape)
 
 
-earth_orbital_parallax_offsets_jit = jax.jit(earth_orbital_parallax_offsets)
+earth_orbital_parallax_offsets_jit = earth_orbital_parallax_offsets
 
 
 def load_builtin_earth_ephemeris() -> HeliocentricEphemeris:
@@ -469,7 +428,7 @@ def set_parallax_ephem(
     use_HJD: bool = True,
     light_time_iters: int = 5,
 ) -> EarthOrbitalParallaxProjector:
-    """Prepare an Earth ephemeris projector for :func:`compute_parallax_ephem`.
+    """Prepare an Earth ephemeris projector for :func:`parallax_offsets`.
 
     Give ``tref`` in JD minus 2450000 and ICRS ``RA, Dec`` in degrees.
     Supply an evenly sampled ``eph`` or use the bundled Earth ephemeris.
@@ -490,7 +449,7 @@ def set_parallax_ephem(
     )
 
 
-def compute_parallax_ephem(
+def parallax_offsets(
     t: Union[float, Array],
     piEN: float,
     piEE: float,
@@ -500,7 +459,7 @@ def compute_parallax_ephem(
 ) -> Tuple[Array, Array]:
     """Return along-track and transverse offsets ``(delta_tau, delta_beta)``.
 
-    Pass a one-dimensional array of times ``t`` in JD minus 2450000, the
+    Pass times ``t`` in JD minus 2450000, the
     north and east microlens parallax components ``piEN, piEE`` and the
     projector from :func:`set_parallax_ephem`. Set ``times_are_absolute=True``
     for full Julian dates. Add the two output arrays to ``(t - t0) / tE``
@@ -509,5 +468,7 @@ def compute_parallax_ephem(
     t_eval = jnp.asarray(t, dtype=projector.tref.dtype)
     if not times_are_absolute:
         t_eval = t_eval + 2_450_000.0
-    d_tau, d_beta = earth_orbital_parallax_offsets_jit(t_eval, piEN, piEE, projector)
-    return d_tau, d_beta
+    return earth_orbital_parallax_offsets(t_eval, piEN, piEE, projector)
+
+
+compute_parallax_ephem = parallax_offsets

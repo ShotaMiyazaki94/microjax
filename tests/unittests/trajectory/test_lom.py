@@ -1,8 +1,10 @@
 """Check orbital separation, rotation and source positions in the moving lens frame."""
 
+import jax
 import numpy as np
 import jax.numpy as jnp
 
+from microjax.trajectory.orbital import circular_orbital_motion, keplerian_orbital_motion
 from microjax.trajectory.lom import (
     circular_orbital_motion_3d,
     circular_orbital_motion_3d_jit,
@@ -18,45 +20,6 @@ from microjax.trajectory.lom import (
     linear_orbital_motion_state_jit,
     to_rotating_lens_frame,
 )
-
-
-def _vb_orbital_reference(t, s0, alpha0, w1, w2, w3, tref):
-    """Numpy reference mirroring VBBinaryLensing::BinaryLightCurveOrbital."""
-    t = np.asarray(t, dtype=np.float64)
-
-    w13 = np.sqrt(w1 * w1 + w3 * w3)
-    w123 = np.sqrt(w13 * w13 + w2 * w2)
-    if w13 > 1e-8:
-        w3_eff = w3 if w3 > 1e-8 else 1e-8
-        w_orb = w3_eff * w123 / w13
-        inc = np.arccos(np.clip((w2 * w3_eff) / (w13 * w123), -1.0, 1.0))
-        phi0 = np.arctan2(-w1 * w123, w3_eff * w13)
-    else:
-        w_orb = w2
-        inc = 0.0
-        phi0 = 0.0
-
-    c_phi0 = np.cos(phi0)
-    s_phi0 = np.sin(phi0)
-    c_inc = np.cos(inc)
-    s_inc = np.sin(inc)
-    den0 = np.sqrt(c_phi0 * c_phi0 + c_inc * c_inc * s_phi0 * s_phi0)
-    s_true = s0 / den0
-
-    c_Om = (c_phi0 * np.cos(alpha0) + c_inc * np.sin(alpha0) * s_phi0) / den0
-    s_Om = (c_phi0 * np.sin(alpha0) - c_inc * np.cos(alpha0) * s_phi0) / den0
-
-    phi = w_orb * (t - tref) + phi0
-    c_phi = np.cos(phi)
-    s_phi = np.sin(phi)
-    den = np.sqrt(c_phi * c_phi + c_inc * c_inc * s_phi * s_phi)
-
-    s_t = s_true * den
-    sin_alpha_t = (c_phi * s_Om + c_inc * s_phi * c_Om) / den
-    cos_alpha_t = (c_phi * c_Om - c_inc * s_phi * s_Om) / den
-    alpha_t = np.arctan2(sin_alpha_t, cos_alpha_t)
-    sz_t = s_true * s_inc * s_phi
-    return s_t, alpha_t, sz_t
 
 
 def test_linear_orbital_motion_matches_formula():
@@ -137,37 +100,88 @@ def test_linear_orbital_motion_state_jit_consistency():
     np.testing.assert_allclose(np.array(a_jit), np.array(a_ref), rtol=0.0, atol=1e-15)
 
 
-def test_circular_orbital_motion_3d_matches_vb_reference_formula():
-    t = jnp.linspace(2450000.0 - 20.0, 2450000.0 + 20.0, 17, dtype=jnp.float64)
-    args = dict(
-        s0=1.15,
-        alpha0=0.4,
-        w1=1.0e-2,
-        w2=-2.5e-2,
-        w3=3.0e-2,
-        tref=2450000.0,
+def test_circular_orbital_motion_projects_an_inclined_circle():
+    # The binary crosses the sky plane at tref. Its velocity there is tilted by inc.
+    tref = 2450000.0
+    phase = jnp.linspace(-2.0, 2.0, 17)
+    omega = 0.125
+    inc = 0.7
+    radius = 1.15
+    alpha0 = 0.4
+    s, angle, sz = circular_orbital_motion(
+        tref + phase / omega, radius, alpha0, w2=omega * np.cos(inc), w3=omega * np.sin(inc), tref=tref
     )
-
-    s_t, alpha_t, sz_t = circular_orbital_motion_3d(t, **args)
-    s_ref, alpha_ref, sz_ref = _vb_orbital_reference(np.array(t), **args)
-
-    np.testing.assert_allclose(np.array(s_t), s_ref, rtol=0.0, atol=1e-12)
-    np.testing.assert_allclose(np.sin(np.array(alpha_t)), np.sin(alpha_ref), rtol=0.0, atol=1e-12)
-    np.testing.assert_allclose(np.cos(np.array(alpha_t)), np.cos(alpha_ref), rtol=0.0, atol=1e-12)
-    np.testing.assert_allclose(np.array(sz_t), sz_ref, rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(s * np.cos(angle - alpha0), radius * np.cos(phase), rtol=0, atol=1e-14)
+    np.testing.assert_allclose(s * np.sin(angle - alpha0), radius * np.sin(phase) * np.cos(inc), rtol=0, atol=1e-14)
+    np.testing.assert_allclose(sz, radius * np.sin(phase) * np.sin(inc), rtol=0, atol=1e-14)
 
 
-def test_circular_orbital_motion_3d_matches_vb_reference_negative_w3_guard():
-    t = jnp.linspace(-5.0, 5.0, 9, dtype=jnp.float64)
-    args = dict(s0=1.1, alpha0=-0.7, w1=-3.0e-2, w2=1.0e-2, w3=-2.0e-2, tref=0.0)
+def test_negative_w3_reflects_the_orbit_through_the_sky_plane():
+    t = jnp.linspace(-20.0, 20.0, 9)
+    args = dict(s0=1.1, alpha0=-0.7, w1=-0.03, w2=0.01)
 
-    s_t, alpha_t, sz_t = circular_orbital_motion_3d(t, **args)
-    s_ref, alpha_ref, sz_ref = _vb_orbital_reference(np.array(t), **args)
+    s, angle, sz = circular_orbital_motion(t, w3=-0.02, **args)
+    reflected = circular_orbital_motion(t, w3=0.02, **args)
+    np.testing.assert_allclose((s, angle, -sz), reflected, rtol=0, atol=1e-14)
+    np.testing.assert_allclose(sz[4], -1.65, rtol=0, atol=1e-14)
 
-    np.testing.assert_allclose(np.array(s_t), s_ref, rtol=0.0, atol=1e-10)
-    np.testing.assert_allclose(np.sin(np.array(alpha_t)), np.sin(alpha_ref), rtol=0.0, atol=1e-10)
-    np.testing.assert_allclose(np.cos(np.array(alpha_t)), np.cos(alpha_ref), rtol=0.0, atol=1e-10)
-    np.testing.assert_allclose(np.array(sz_t), sz_ref, rtol=2e-10, atol=1e-6)
+    rates = jax.jacfwd(lambda time: circular_orbital_motion(time, w3=-0.02, **args))(0.0)
+    np.testing.assert_allclose(rates, (-0.033, 0.01, -0.022), rtol=0, atol=1e-14)
+
+
+def test_circular_orbit_requires_velocity_perpendicular_to_separation():
+    values = circular_orbital_motion(1.0, s0=1.0, alpha0=0.0, w1=0.01, w3=0.0)
+    assert np.isnan(values).all()
+
+
+def test_static_and_face_on_orbits_have_finite_derivatives():
+    t = jnp.array([-2, 0, 3])
+    for orbit in (circular_orbital_motion, keplerian_orbital_motion):
+        for rate in (0.0, -0.1):
+            s, angle, sz = orbit(t, s0=1.2, alpha0=0.3, w2=rate)
+            np.testing.assert_allclose(s, 1.2, rtol=0, atol=1e-15)
+            np.testing.assert_allclose(angle, 0.3 + rate * t, rtol=0, atol=1e-15)
+            np.testing.assert_allclose(sz, 0.0, rtol=0, atol=1e-15)
+            derivative = jax.grad(lambda w2: orbit(3.0, 1.2, 0.3, w2=w2)[1])(rate)
+            np.testing.assert_allclose(derivative, 3.0, rtol=0, atol=1e-14)
+
+
+def test_keplerian_circular_limit_and_gradients():
+    t = jnp.linspace(-30, 30, 7)
+    rates = (0.01, 0.02, -0.04)
+
+    def orbit(params):
+        """Vary line-of-sight separation and semimajor axis across e=0."""
+        return jnp.array(keplerian_orbital_motion(t, 1.1, -0.7, *rates, *params))
+
+    params = jnp.array([0.25, 1.0])
+    expected = circular_orbital_motion(t, 1.1, -0.7, *rates)
+    np.testing.assert_allclose(orbit(params), expected, rtol=0, atol=1e-14)
+
+    jac = jax.jit(jax.jacfwd(orbit))(params)
+    for i, step in enumerate(jnp.eye(2) * 1e-5):
+        difference = (orbit(params + step) - orbit(params - step)) / 2e-5
+        np.testing.assert_allclose(jac[..., i], difference, rtol=1e-7, atol=1e-9)
+
+
+def test_high_eccentricity_positions_from_periastron():
+    # Select eccentric anomalies first, so the expected positions need no solver.
+    ecc = 0.999
+    a = 1.5
+    n = 0.025
+    inc = 0.6
+    E = np.array([-0.7, 0.0, 0.62, 1.3, 2.5, 2 * np.pi + 0.3])
+    times = (E - ecc * np.sin(E)) / n
+    s0 = a * (1 - ecc)
+    speed = a * n * np.sqrt((1 + ecc) / (1 - ecc))
+    s, angle, sz = keplerian_orbital_motion(
+        times, s0, 0.0, w2=speed * np.cos(inc) / s0, w3=speed * np.sin(inc) / s0, ar=a / s0
+    )
+    x = a * (np.cos(E) - ecc)
+    y = a * np.sqrt(1 - ecc**2) * np.sin(E)
+    np.testing.assert_allclose(s * np.cos(angle), x, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(s * np.sin(angle), y * np.cos(inc), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(sz, y * np.sin(inc), rtol=0, atol=1e-12)
 
 
 def test_circular_orbital_motion_3d_reduces_to_linear_angle_only():
