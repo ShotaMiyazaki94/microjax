@@ -12,15 +12,14 @@
 
 __all__ = ["mag_hexadecapole"]
 
-import jax
-from functools import partial
 from typing import Tuple
 
+import jax
 import jax.numpy as jnp
 from jax import vmap
 from jax.scipy.special import gammaln
 
-#@jax.checkpoint
+
 def _mag_hexadecapole_cassan(W, rho, u1=0.0):
     """Evaluate Cassan-style point/quadrupole/hexadecapole contributions.
 
@@ -293,7 +292,3 @@ def mag_hexadecapole(
     mu_hex_abs = jnp.sum(z_mask * jnp.abs(delta_mu_hex), axis=0)
 
     return mu_multi, mu_quad_abs + mu_hex_abs
-
-
-# Backwards compatibility alias (to be removed in a future release)
-_mag_hexadecapole = mag_hexadecapole

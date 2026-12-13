@@ -246,11 +246,6 @@ def circular_orbital_motion_3d_state(
 circular_orbital_motion_3d_state_jit = jax.jit(circular_orbital_motion_3d_state)
 
 
-def _solve_kepler_equation(M: Array, ecc: Array, n_iter: int = 10) -> Array:
-    """Solve Kepler's equation ``M = E - e sin(E)`` with fixed Newton steps."""
-    return solve_kepler_newton(M, ecc, n_iter=n_iter, init="m_plus_esinm")
-
-
 def _vb_kepler_3d_constants(
     s0: float,
     alpha0: float,
@@ -360,7 +355,7 @@ def elliptic_orbital_motion_3d(
     X, Y = XY[0], XY[1]
 
     M = n * (t - t_peri)
-    E = _solve_kepler_equation(M, ecc, n_iter=kepler_newton_iter)
+    E = solve_kepler_newton(M, ecc, n_iter=kepler_newton_iter)
 
     cos_E = jnp.cos(E)
     sin_E = jnp.sin(E)

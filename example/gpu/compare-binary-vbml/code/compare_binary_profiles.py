@@ -19,7 +19,7 @@ import VBMicrolensing
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
 from microjax import BinaryMagConfig, make_mag_binary
-from microjax.multipole import _mag_hexadecapole
+from microjax.multipole import mag_hexadecapole
 from microjax.point_source import (
     _images_point_source,
     critical_and_caustic_curves,
@@ -116,7 +116,7 @@ def benchmark_approximations(
             nlenses=2,
             **lens_parameters,
         )
-        magnification, _ = _mag_hexadecapole(
+        magnification, _ = mag_hexadecapole(
             images,
             image_mask,
             args.rho,

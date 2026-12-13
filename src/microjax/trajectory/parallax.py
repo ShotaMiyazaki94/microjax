@@ -218,7 +218,6 @@ def compute_parallax(
 # Ephemeris-based parallax (jacscanomaly-compatible)
 # ---------------------------------------------------------------------------
 
-ARCSEC_TO_RAD = jnp.deg2rad(1.0 / 3600.0)
 AU_C_DAY = 0.005775518331436995  # AU/c in days
 
 
