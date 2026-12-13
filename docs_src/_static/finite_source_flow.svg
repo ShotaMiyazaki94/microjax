@@ -59,7 +59,7 @@
   <path class="arrow" d="M196 303V317"/>
 
   <rect class="process" x="5" y="319" width="382" height="49"/>
-  <text x="196" y="341" class="heading">4. Locate the image boundaries</text>
+  <text x="196" y="341" class="heading">4. Find the integration limits</text>
   <text x="196" y="361" class="detail">Solve one real equation per cut</text>
   <path class="arrow" d="M196 368V383"/>
 

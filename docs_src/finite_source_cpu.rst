@@ -121,10 +121,22 @@ an image outline.
    images on the left arc. Both planes use the same brightness scale.
    The two smallest images are enlarged in the insets.
 
-Here all five images persist for a full turn around the limb. The
-trace tells us where to look for the limits of each image. If the
-image count changes, the solver also locates the points where
-:ref:`images meet at a fold <finite-source-fold>`.
+The roots at one phase serve as starting guesses at the next. The
+CPU refines each candidate and checks how closely it maps back to
+the given limb point. Here all five roots give physical images
+throughout the turn.
+
+After one turn the roots can come back in a different order. To join
+the last phase to the first, the CPU pairs their roots to minimise
+the sum of squared distances in the image plane. If the number of
+images changes along the limb, the ends of the extra tracks help
+locate :ref:`where the pair meets <finite-source-fold>`.
+
+These local connections tell us how the outlines bend and where to
+look for their limits. **The integral does not require a closed
+outline for each image.** The lens equation tells us which parts of
+each cut lie inside the images, even when :ref:`one ray crosses
+several images <finite-source-segments>`.
 
 3. Choose how to slice the images
 ---------------------------------
@@ -142,14 +154,24 @@ radii :math:`r`.
    The dashed rays just graze the two ends of the arc. Image angles are
    measured counterclockwise from the positive real axis.
 
-The CPU chooses one coordinate system for all images at this source
-position. Cartesian strips are the default. Here the limb images move
-much farther tangentially than radially, favouring polar cuts. Each ray
-crosses the narrow dimension of the arc and varying :math:`\theta`
-sweeps along its length.
+The CPU chooses **one coordinate system for all images at this epoch**.
+Parallel strips work well for compact images. A long arc can turn
+back on itself in :math:`x` or :math:`y`. A polar ray cuts across its
+narrow dimension while varying :math:`\theta` sweeps along its length.
 
-4. Locate the limits of each image
-----------------------------------
+As the source phase advances around the limb, the images in this
+example travel 6.46 times as far tangentially as they do radially.
+The angular steps are also large enough for the
+:ref:`coordinate selection rule <finite-source-chart>` to choose
+polar rays. Very small angular steps favour Cartesian strips.
+
+.. _locate-the-limits-of-each-image:
+
+4. Find the integration limits
+------------------------------
+
+Which directions intersect an image? Along each of those directions,
+which ranges of radius contain light?
 
 Angular limits of the arc
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -159,10 +181,15 @@ each tip, the solver finds the tangent ray where entry and exit
 coincide. For the long left arc these angles are about
 :math:`175.55^\circ` and :math:`225.88^\circ`.
 
-The CPU collects these limits for **all** images and splits the
-angular range at the limits, quadrant boundaries and any fold
-crossings. It keeps intervals containing an image. The long arc
-straddles :math:`180^\circ`, so it contributes to two such intervals.
+The CPU collects the tangent angles of **all** images into one sorted
+list. It also splits the range at quadrant boundaries and at any
+fold crossings. The long arc straddles :math:`180^\circ`, so it
+contributes to two angular intervals.
+
+If a traced image point falls in an angular interval, the CPU keeps
+that interval even if its central ray would miss a thin image.
+For the remaining intervals, the CPU tests the central ray and
+keeps the interval if the ray intersects an image.
 
 Intersections on one ray
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -186,15 +213,43 @@ modulus of :math:`w_\theta(r)-w_c=\rho e^{i\phi}` eliminates
 
    H_\theta(r)=|w_\theta(r)-w_c|^2-\rho^2=0.
 
-The solver extends the ray to the full line. Starting outside the
-images, ordinary crossings alternate between entry and exit. Pairing
-the sorted real roots before clipping each segment to :math:`r\geq0`
-preserves a segment that straddles the origin.
+Where :math:`H_\theta(r)<0` the ray maps inside the star. The
+:math:`200^\circ` ray enters the arc at :math:`r_{\rm in}\simeq 1.044`
+and leaves it at :math:`r_{\rm out}\simeq 1.091`.
 
-The :math:`200^\circ` ray enters the arc at :math:`r_{\rm in}\simeq 1.044`
-and leaves it at :math:`r_{\rm out}\simeq 1.091`. The CPU checks
-whether the midpoint maps inside the star. This helps reject spurious
-segments when two roots nearly coincide.
+.. _finite-source-segments:
+
+When one ray crosses two images
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ray at :math:`\theta=0^\circ` passes through both small images
+to the right of the origin. This direction is an interval boundary,
+so we use it here as a test cut.
+
+.. figure:: _static/finite_source_segments.png
+   :alt: A horizontal ray crosses two images. Four blue circles mark the endpoints of two disjoint blue segments. The break in the horizontal axis omits most of the empty space between the images.
+   :width: 100%
+
+   The red circles come from the limb trace. The four blue circles
+   mark roots of the boundary equation. Here :math:`x=r`. The axis
+   break shortens the empty gap between the images.
+
+Starting outside the images, ordinary crossings alternate between
+entry and exit. The solver sorts the real roots on the **full line**
+and pairs consecutive roots before clipping to :math:`r\geq0`. This
+preserves any segment that straddles the origin. In this example,
+clipping removes the left arc at negative radii and leaves two
+segments on the positive ray,
+
+.. math::
+
+   [r_1,r_2]\simeq[0.42238,0.43499],\qquad
+   [r_3,r_4]\simeq[1.12532,1.14443].
+
+The CPU checks that each segment's midpoint maps inside the disk.
+This helps reject spurious segments when roots nearly coincide.
+The solver sums the light from both blue segments. It never needs
+to decide which image each segment belongs to.
 
 5. Integrate area and brightness
 --------------------------------
@@ -202,10 +257,10 @@ segments when two roots nearly coincide.
 Where the quadrature points go
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The trace locates the image. The **outer quadrature** chooses rays
-through it. On each ray the boundary equation gives one or more
-illuminated segments. The **inner quadrature** places 12 points
-inside each segment to measure its brightness.
+The **outer quadrature** chooses rays in each occupied angular
+interval. The **inner quadrature** places 12 points inside each
+illuminated segment. A ray crossing two segments therefore needs
+24 brightness samples. Return now to the long left arc.
 
 .. figure:: _static/finite_source_nodes.png
    :alt: Open circles trace the outline of the long left arc. A magnified patch shows five sampled rays, each with twelve filled blue points between the two boundaries.
@@ -387,9 +442,29 @@ back to three.
    :alt: Open circles mark source-limb samples with five images between caustic crossings A and B. On the plot of image radius against ray angle, the corresponding critical points are on the outline of the extra pair. Vertical dotted lines pass through the shaded images at those angles.
    :width: 100%
 
-   Open circles mark sampled limb points with five images. Each
+   Open circles mark a subset of the limb points with five images. Each
    dotted line on the right represents a ray through the critical
    point corresponding to A or B.
+
+.. _finite-source-tracks:
+
+Each column below shows the five roots of the binary lens
+polynomial at one phase :math:`\phi_j=2\pi j/112`. Reading down
+a column gives the physical image count. Reading across a row
+shows how the solver follows one root around the limb.
+
+.. figure:: _static/finite_source_tracks.png
+   :alt: Five rows of polynomial roots at successive source limb samples. Three rows stay physical throughout. The other two are physical only at samples 7 through 19. Lines stop on all five rows when the image count changes.
+   :width: 100%
+
+   A short stretch of the 112 samples, numbered from zero. The limb
+   crosses the caustic between samples 6 and 7 at A, then between
+   19 and 20 at B. All five roots are physical at samples 7 to 19.
+
+The CPU measures motion only between physical neighbours with
+the same image count at both phases. The gaps in the top three
+rows mark the two steps excluded from this measurement. Those
+three images persist across the fold.
 
 The extra images meet on the critical curve. Starting from the ends
 of their tracks, the CPU refines each meeting point :math:`z_f` by
@@ -399,8 +474,9 @@ solving two equations together.
 
    \det D\mathcal L(z_f)=0,\qquad |\mathcal L(z_f)-w_c|=\rho.
 
-Both dotted rays cut through the image. Their angles :math:`\arg z_f`
-split the angular integral **inside** the limits set by the tangent rays.
+In the radius–angle plot, the two dotted rays pass through the
+meeting points. Their angles :math:`\arg z_f` split the angular
+integral **inside** the limits set by the tangent rays.
 The CPU integrates the narrow pieces beyond A and B separately. Both
 images contribute positive flux. Including the three persistent images
 gives **a magnification of 6.25**. To try this point directly, supply
@@ -455,13 +531,59 @@ the number of points per interval.
 Numerical details
 -----------------
 
-**From the lens equation to a polynomial.** For each of 112 source
-phases, the limb trace solves a complex polynomial of degree five
-for a binary or ten for a triple. Its roots seed the next phase.
-The solver checks the polished roots against the lens equation.
+**Tracking the roots.** In ``support.py``, ``_trace_images`` solves
+a complex polynomial of degree five for a binary or ten for a triple
+at each source phase. The binary solver keeps the three roots with
+the smallest lens-equation residuals and any others within tolerance.
+The triple solver also checks for duplicate roots. A row in the
+result tracks a polynomial root. Its physical status can change.
+The matching in ``tracked_limb_neighbors`` applies only at the join
+between the last and first phases.
 
-For a cut, ``line_roots.py`` uses the same construction for both lens
-systems. Write :math:`z(\ell)=z_0+\ell\,v` with signed distance
+.. _finite-source-chart:
+
+**Choice of cuts.** In ``one_shot.py``, ``_select_chart`` uses only
+steps between physical neighbours with unchanged image count, as
+shown in the :ref:`root tracks <finite-source-tracks>`. For each
+step, :math:`\bar r` is the mean radius of its endpoints, measured
+from the binary centre of mass. With :math:`\Delta\phi=2\pi/112`,
+the two quantities used to assess polar cuts are
+
+.. math::
+
+   R=\frac{\sum_i\bar r_i\,|\Delta\theta_i|}{\sum_i|\Delta r_i|},
+   \qquad P=R\,\frac{\max_i|\Delta\theta_i|}{\Delta\phi}.
+
+:math:`R` measures how strongly tangential motion dominates across
+all images. :math:`P` also accounts for how far the image angle
+can advance in one source step. The Cartesian gaps :math:`g_x` and
+:math:`g_y` are the largest absolute steps in each coordinate divided
+by the full span of all physical samples on that axis. At day
+:math:`-0.6`, :math:`R=6.46` and :math:`P=4.88`. The latter exceeds
+:math:`\max(g_x,g_y)=0.0215`, so the CPU selects polar rays.
+
+* **Constant image count.** The CPU favours polar rays when
+  :math:`P>\max(g_x,g_y)`, when a projected turn may have been
+  missed or when the image geometry is uncertain. If only the
+  minimum number of images is present, the geometry is reliable
+  and both gaps are at most :math:`4\times10^{-4}`, the CPU keeps
+  Cartesian strips.
+* **Changing image count.** Polar rays require a change between
+  three and five images for a binary or four and six for a triple,
+  with :math:`R>1` and :math:`P>g_x`.
+
+Both cases require :math:`\max|\Delta\theta|>0.004\,\Delta\phi` for
+polar rays. For triples, the list of candidate angular limits must
+also fit in the allocated array. These thresholds are heuristics.
+The CPU integrates once in the selected coordinates.
+
+For Cartesian strips the CPU normally fixes :math:`x`. With only
+the minimum number of images it compares the turns in both
+projections. It prefers an even count, then the count closer to
+two turns per image. Ties keep :math:`x`.
+
+**From a cut to a polynomial.** In ``line_roots.py`` both lens systems
+use the same construction. Write :math:`z(\ell)=z_0+\ell\,v` with signed distance
 :math:`\ell` along the line. A vertical cut has :math:`v=i` and a
 polar cut has :math:`v=e^{i\theta}`.
 The CPU shifts the origin :math:`z_0` along the line before forming
@@ -477,13 +599,6 @@ The boundary equation :math:`|B(\ell)|^2-\rho^2|D(\ell)|^2=0` is a real
 polynomial of degree :math:`2N+2` (six or eight). The CPU converts
 the roots back to the original line coordinate and refines real
 crossings against the lens map.
-
-**Choice of cuts.** In ``one_shot.py``, ``_select_chart`` checks turns
-and gaps in the Cartesian projections. On closed loops, a missed
-turn or a large angular step can favour polar cuts. When the image
-count changes, polar cuts require a single extra pair (three to five
-images for a binary, four to six for a triple), predominantly tangential
-motion and angular steps large enough relative to the gaps in :math:`x`.
 
 **Integration limits.** At a tangent, :math:`H_\theta=0` and
 :math:`\partial H_\theta/\partial r=0`. At a fold, ``support_events.py``
