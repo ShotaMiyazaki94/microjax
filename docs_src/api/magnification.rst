@@ -183,7 +183,8 @@ The GPU returns ``NaN`` for detected failures. Only the CPU supports
    * - Setting
      - Effect
    * - ``n_limb``
-     - Source-boundary sampling, which affects geometric resolution.
+     - Sets the resolution of the limb trace. The
+       :ref:`quadrature order per interval <finite-source-gpu>` stays fixed.
    * - ``source_tile_size``
      - Number of full finite-source positions evaluated together.
    * - ``radial_chunk_size``

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="208" viewBox="0 0 760 208" role="img" aria-labelledby="title desc">
+  <title id="title">Adaptive quadrature on one panel</title>
+  <desc id="desc">Five Gauss samples are reused with six additional samples to give the eleven-point Kronrod integral. If this panel needs further refinement, it is replaced by two five-point panels. Positions use the transformed integration coordinate.</desc>
+  <defs>
+    <style>
+      text {font:20px "Times New Roman", "Liberation Serif", serif;fill:#283333}
+      .axis {stroke:#75817f;stroke-width:1.5;fill:none}
+      .guide {stroke:#9daead;stroke-width:1;stroke-dasharray:3 4}
+    </style>
+    <circle id="gauss" r="5.5" fill="#244f78"/>
+    <path id="extra" d="M0 -7L6 0 0 7 -6 0Z" fill="#ae5123"/>
+    <path id="panel" class="axis" d="M208 -9V9M208 0H740M740 -9V9"/>
+  </defs>
+  <rect width="760" height="208" fill="white"/>
+  <text x="10" y="32">5 Gauss points</text>
+  <text x="10" y="101">11 Kronrod points</text>
+  <text x="10" y="169">If split, 5 per half</text>
+  <use href="#panel" y="26"/>
+  <use href="#panel" y="95"/>
+  <use href="#panel" y="163"/>
+  <path class="axis" d="M474 149V177"/>
+  <text x="474" y="201" text-anchor="middle" style="font-size:18px">Midpoint of the panel</text>
+  <path class="guide" d="M232.96 26V95"/>
+  <path class="guide" d="M330.77 26V95"/>
+  <path class="guide" d="M474.00 26V95"/>
+  <path class="guide" d="M617.23 26V95"/>
+  <path class="guide" d="M715.04 26V95"/>
+  <use href="#gauss" x="232.96" y="26"/>
+  <use href="#gauss" x="330.77" y="26"/>
+  <use href="#gauss" x="474.00" y="26"/>
+  <use href="#gauss" x="617.23" y="26"/>
+  <use href="#gauss" x="715.04" y="26"/>
+  <use href="#gauss" x="232.96" y="95"/>
+  <use href="#gauss" x="330.77" y="95"/>
+  <use href="#gauss" x="474.00" y="95"/>
+  <use href="#gauss" x="617.23" y="95"/>
+  <use href="#gauss" x="715.04" y="95"/>
+  <use href="#extra" x="212.23" y="95"/>
+  <use href="#extra" x="273.39" y="95"/>
+  <use href="#extra" x="399.62" y="95"/>
+  <use href="#extra" x="548.38" y="95"/>
+  <use href="#extra" x="674.61" y="95"/>
+  <use href="#extra" x="735.77" y="95"/>
+  <use href="#gauss" x="220.48" y="163"/>
+  <use href="#gauss" x="269.38" y="163"/>
+  <use href="#gauss" x="341.00" y="163"/>
+  <use href="#gauss" x="412.62" y="163"/>
+  <use href="#gauss" x="461.52" y="163"/>
+  <use href="#gauss" x="486.48" y="163"/>
+  <use href="#gauss" x="535.38" y="163"/>
+  <use href="#gauss" x="607.00" y="163"/>
+  <use href="#gauss" x="678.62" y="163"/>
+  <use href="#gauss" x="727.52" y="163"/>
+</svg>

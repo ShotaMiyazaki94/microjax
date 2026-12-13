@@ -29,7 +29,7 @@
   <rect width="500" height="520" fill="#fff"/>
 
   <rect class="process" x="56" y="4" width="280" height="32"/>
-  <text x="196" y="26" class="detail">Lens geometry and source disk</text>
+  <text x="196" y="26" class="detail">Lens and source disk at time <tspan class="math">t</tspan></text>
   <path class="arrow" d="M196 36V49"/>
 
   <path class="process" d="M196 51 333 90 196 129 59 90Z"/>
@@ -38,7 +38,7 @@
   <path class="arrow" d="M334 90H371"/>
   <text x="352" y="81" class="detail">Yes</text>
   <rect class="output" x="373" y="56" width="123" height="69"/>
-  <text x="434.5" y="78" class="heading">Return <tspan class="math">A</tspan></text>
+  <text x="434.5" y="78" class="heading">Return <tspan class="math">A(t)</tspan></text>
   <text x="434.5" y="99" class="detail">Multipole</text>
   <text x="434.5" y="119" class="detail">approximation</text>
   <path class="arrow" d="M196 129V151"/>
@@ -70,5 +70,5 @@
 
   <rect class="output" x="5" y="451" width="382" height="59"/>
   <text x="196" y="476" class="heading">6. Normalize the flux</text>
-  <text x="196" y="500" class="detail"><tspan class="math">A</tspan> = total image flux / unlensed source flux</text>
+  <text x="196" y="500" class="detail"><tspan class="math">A(t)</tspan> = total image flux / unlensed source flux</text>
 </svg>
