@@ -24,7 +24,7 @@ import jax
 jax.config.update("jax_enable_x64", True)
 import jax.numpy as jnp
 
-from microjax import make_mag_binary, make_mag_triple
+from microjax import make_mag_binary, make_mag_triple, make_triple_lightcurve
 
 
 def timed(function, arguments, repeats):
@@ -122,13 +122,13 @@ def main():
         if args.lens in ("triple", "all"):
             references = json.loads(Path(__file__).with_name("cpu_triple_cases.json").read_text())
             evaluate = jax.jit(
-                lambda sources, rho, s, q, q3, r3, psi: mag_triple(
-                    sources, rho, s=s, q=q, q3=q3, r3=r3, psi=psi, u1=0.5
+                lambda sources, rho, s, q, q3, s3, psi: mag_triple(
+                    sources, rho, s=s, q=q, q3=q3, s3=s3, psi=psi, u1=0.5
                 )
             )
             for case in references["cases"]:
                 arguments = (jnp.asarray([complex(*case["source"])]),) + tuple(
-                    case[key] for key in ("rho", "s", "q", "q3", "r3", "psi")
+                    case[key] for key in ("rho", "s", "q", "q3", "s3", "psi")
                 )
                 record_values(
                     report,
@@ -140,15 +140,11 @@ def main():
                 )
 
             reference = references["forward_jacobian"]
+            lightcurve = make_triple_lightcurve(backend="cpu")
 
-            def triple_model(p, time):
-                """Evaluate ten event and lens parameters at a fixed observation time."""
-                t0, t_e, u0, q, s, alpha, rho, q3, r3, psi = p
-                tau = (time - t0) / t_e
-                source = (-u0 * jnp.sin(alpha) + tau * jnp.cos(alpha)) + 1j * (
-                    u0 * jnp.cos(alpha) + tau * jnp.sin(alpha)
-                )
-                return mag_triple(jnp.asarray([source]), rho, s=s, q=q, q3=q3, r3=r3, psi=psi, u1=0.5)[0]
+            def triple_model(parameters, time):
+                """Evaluate the ten-parameter triple light curve at one observation time."""
+                return lightcurve(parameters, jnp.asarray([time]), u1=0.5)[0]
 
             record_jacobian(
                 report,

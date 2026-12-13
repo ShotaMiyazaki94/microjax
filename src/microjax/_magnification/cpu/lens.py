@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 import jax.numpy as jnp
 
-from microjax.lens_geometry import binary_geometry, triple_lens_geometry
+from microjax.lens_geometry import binary_geometry
 
 from ..coefficients import binary_quintic_coefficients
 
@@ -31,13 +31,8 @@ def binary_lens(s, q):
     return CpuLens(jnp.asarray(s), jnp.asarray(q), positions, masses)
 
 
-def triple_lens(s, q, q3, r3, psi):
-    """Add a third mass with ``q3 = m3/m1``, preserving the binary origin.
-
-    Measure ``r3`` from the binary midpoint and ``psi`` in radians from the
-    positive real axis.
-    """
-    geometry = triple_lens_geometry(s, q, q3, r3, psi)
+def triple_lens(s, q, geometry):
+    """Express all three positions relative to the centre of mass of lenses 1 and 2."""
     positions = jnp.asarray([-geometry.a, geometry.a, geometry.r3_complex]) + geometry.shifted
     masses = jnp.asarray([geometry.e2, geometry.e1, geometry.e3])
     return CpuLens(jnp.asarray(s), jnp.asarray(q), positions, masses)

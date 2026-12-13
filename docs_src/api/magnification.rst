@@ -128,17 +128,19 @@ of lenses 1 and 2, whose positions on the real axis are
      - Linear limb-darkening coefficient.
    * - ``q3``
      - Third-lens mass ratio :math:`m_3/m_1`.
-   * - ``r3``, ``psi``
-     - Distance and angle (radians) of lens 3 from the midpoint of lenses 1 and 2.
+   * - ``s3``
+     - Separation of lenses 1 and 3.
+   * - ``psi``
+     - Angle at lens 1, measured counterclockwise from lens 2 to lens 3 in radians.
 
 For a triple lens, the :ref:`third-lens diagram <third-lens-coordinates>`
-shows where to measure ``r3`` and ``psi``. In the centre-of-mass frame,
+shows where to measure ``s3`` and ``psi``. In the same frame as the binary,
 
 .. math::
 
-   z_3 = r_3 e^{i\psi} + \frac{s(1-q)}{2(1+q)}.
+   z_3 = z_1 + s_3 e^{i\psi}.
 
-Use distinct lens positions and positive values of ``rho``, ``s``, and the
+Use distinct lens positions and positive values of ``rho``, ``s``, ``s3`` and the
 mass ratios. For a point source use :func:`~microjax.point_source.mag_point_source`.
 
 The source brightness follows

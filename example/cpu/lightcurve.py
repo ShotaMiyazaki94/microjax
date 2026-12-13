@@ -23,7 +23,7 @@ import numpy as np
 from microjax import make_binary_lightcurve, make_triple_lightcurve
 from microjax.point_source import critical_and_caustic_curves
 
-PARAMETER_LABELS = (r"t_0", r"t_E", r"u_0", "q", "s", r"\alpha", r"\rho", r"q_3", r"r_3", r"\psi")
+PARAMETER_LABELS = (r"t_0", r"t_E", r"u_0", "q", "s", r"\alpha", r"\rho", r"q_3", r"s_3", r"\psi")
 
 
 def trajectory(params, times):
@@ -38,8 +38,12 @@ def save_plot(output, times, values, jacobian, params, *, u1=0.5):
     _, _, _, q, s, _, rho = params[:7]
     triple = params.size == 10
     lens_parameters = dict(q=q, s=s)
+    z1 = -s * q / (1 + q)
+    lenses = [z1, z1 + s]
     if triple:
-        lens_parameters.update(q3=params[7], r3=params[8], psi=params[9])
+        q3, s3, psi = params[7:]
+        lens_parameters.update(q3=q3, s3=s3, psi=psi)
+        lenses.append(z1 + s3 * np.exp(1j * psi))
     positions = np.asarray(trajectory(params, times))
     critical, caustic = critical_and_caustic_curves(
         npts=1000 if triple else 500, nlenses=3 if triple else 2, **lens_parameters
@@ -70,11 +74,7 @@ def save_plot(output, times, values, jacobian, params, *, u1=0.5):
     inset.add_collection(
         PatchCollection(circles, match_original=True, alpha=0.05 if triple else 0.08, edgecolor="blue", linewidth=0.5)
     )
-    inset.plot(-q / (1 + q) * s, 0.0, "x", color="black", ms=3)
-    inset.plot(1 / (1 + q) * s, 0.0, "x", color="black", ms=3)
-    if triple:
-        third = params[8] * np.exp(1j * params[9]) + 0.5 * s * (1 - q) / (1 + q)
-        inset.plot(third.real, third.imag, "x", color="black", ms=3)
+    inset.plot(np.real(lenses), np.imag(lenses), "x", color="black", ms=3)
     inset.set(xlabel=r"$\mathrm{Re}(w)$", ylabel=r"$\mathrm{Im}(w)$", xlim=(-1.5, 1.5), ylim=(-1.5, 1.5))
     inset.set_aspect("equal")
     for index, label in enumerate(PARAMETER_LABELS[: params.size]):
@@ -93,11 +93,11 @@ def main():
     triple = parser.parse_args().lens == "triple"
     with jax.default_device(jax.devices("cpu")[0]):
         # Match each GPU limb-darkened example's event and observation times.
-        params = (
-            [0.0, 10.0, 0.1, 0.1, 1.1, np.deg2rad(50.0), 0.01, 0.01, np.abs(0.3 + 1.2j), np.angle(0.3 + 1.2j)]
-            if triple
-            else [0.0, 10.0, 0.1, 0.001, 1.0, np.deg2rad(50.0), 0.005]
-        )
+        if triple:
+            d13 = 0.85 + 1.2j  # from lens 1 to lens 3
+            params = [0.0, 10.0, 0.1, 0.1, 1.1, np.deg2rad(50.0), 0.01, 0.01, abs(d13), np.angle(d13)]
+        else:
+            params = [0.0, 10.0, 0.1, 0.001, 1.0, np.deg2rad(50.0), 0.005]
         params = jnp.asarray(params)
         times = jnp.linspace(-5.0, 10.0, 1000 if triple else 500)
         u1 = 0.5  # Fixed; the example differentiates physical and trajectory parameters.

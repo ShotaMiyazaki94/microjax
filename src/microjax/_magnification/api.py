@@ -84,7 +84,7 @@ def make_mag_binary(*, backend="cpu", config=None, return_info=False):
 
 
 def make_mag_triple(*, backend="cpu", config=None, return_info=False):
-    """Create a function ``mag(w_points, rho, *, s, q, q3, r3, psi, u1=0.0)``.
+    """Create a function ``mag(w_points, rho, *, s, q, q3, s3, psi, u1=0.0)``.
 
     The arguments follow :func:`mag_triple`. The CPU function returns one
     value per position or, with ``return_info=True``, a
@@ -101,19 +101,20 @@ def make_mag_triple(*, backend="cpu", config=None, return_info=False):
         DEFAULT_TRIPLE_CONFIG,
     )
 
-    def mag_triple(w_points, rho, *, s, q, q3, r3, psi, u1=0.0):
+    def mag_triple(w_points, rho, *, s, q, q3, s3, psi, u1=0.0):
         """Calculate finite-source magnification at each triple-lens source position.
 
         Use the conventions of :func:`mag_binary` for ``w_points``, ``rho``, ``s``,
         ``q`` and ``u1``. Distances use the Einstein radius of all three masses.
         The source origin stays at the centre of mass of lenses 1 and 2.
 
-        The third lens has mass ratio ``q3 = m3/m1``. Its displacement from the
-        **midpoint** of lenses 1 and 2 is ``r3 * exp(1j*psi)``, with ``psi`` in
-        radians. The default result has the shape of ``w_points``. Use
+        The third lens has mass ratio ``q3 = m3/m1`` and separation ``s3`` from
+        lens 1. Measure ``psi`` counterclockwise from the lens 1 to lens 2
+        direction in radians, so ``z3 - z1 = s3 * exp(1j*psi)``.
+        The default result has the shape of ``w_points``. Use
         :func:`make_mag_triple` to request CPU status flags or select the GPU.
         """
-        return solve(w_points, rho, s=s, q=q, q3=q3, r3=r3, psi=psi, u1=u1)
+        return solve(w_points, rho, s=s, q=q, q3=q3, s3=s3, psi=psi, u1=u1)
 
     return mag_triple
 
@@ -213,9 +214,9 @@ def make_keplerian_binary_lightcurve(*, backend="cpu", config=None, return_info=
 def make_triple_lightcurve(*, backend="cpu", config=None, return_info=False):
     """Create ``lightcurve(parameters, times, *, u1=0.0)`` for a static triple.
 
-    Pass ``[t0, tE, u0, q, s, alpha, rho, q3, r3, psi]``. The trajectory
+    Pass ``[t0, tE, u0, q, s, alpha, rho, q3, s3, psi]``. The trajectory
     and time units follow :func:`make_binary_lightcurve`. The last three
-    parameters place the extra mass relative to the binary midpoint as in
+    parameters place the extra mass relative to lens 1 as in
     :func:`mag_triple`. Its presence leaves the trajectory origin fixed.
 
     The default result has one value per time and its forward Jacobian has
@@ -227,18 +228,18 @@ def make_triple_lightcurve(*, backend="cpu", config=None, return_info=False):
     def lightcurve(parameters, times, *, u1=0.0):
         """Evaluate a static triple at the observation times.
 
-        Pass ``[t0, tE, u0, q, s, alpha, rho, q3, r3, psi]`` and a one-dimensional
+        Pass ``[t0, tE, u0, q, s, alpha, rho, q3, s3, psi]`` and a one-dimensional
         time array. Both angles are in radians. Each time gives one magnification
         and, if requested at creation, a CPU status flag.
         """
-        t0, tE, u0, q, s, alpha, rho, q3, r3, psi = parameters
+        t0, tE, u0, q, s, alpha, rho, q3, s3, psi = parameters
         return mag(
             source_trajectory(times, t0, tE, u0, alpha),
             rho,
             s=s,
             q=q,
             q3=q3,
-            r3=r3,
+            s3=s3,
             psi=psi,
             u1=u1,
         )

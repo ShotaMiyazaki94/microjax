@@ -4,7 +4,8 @@
     "u1": 0.5,
     "tolerance": 1e-08,
     "relative_tolerance": 1e-08,
-    "coordinate_frame": "first_two_lens_center_of_mass"
+    "coordinate_frame": "first_two_lens_center_of_mass",
+    "third_lens_offset": "z3 - z1 = s3 * exp(i * psi), with the positive real axis from lens 1 to lens 2"
   },
   "cases": [
     {
@@ -17,8 +18,8 @@
       "s": 1.1,
       "q": 0.1,
       "q3": 0.01,
-      "r3": 1.2369316876852983,
-      "psi": 1.3258176636680326,
+      "s3": 1.4705441169852744,
+      "psi": 0.9544993893988254,
       "magnification": 5.387161927858877
     },
     {
@@ -31,8 +32,8 @@
       "s": 1.1,
       "q": 0.1,
       "q3": 0.01,
-      "r3": 1.2369316876852983,
-      "psi": 1.3258176636680326,
+      "s3": 1.4705441169852744,
+      "psi": 0.9544993893988254,
       "magnification": 27.44297610981538
     },
     {
@@ -45,8 +46,8 @@
       "s": 1.1,
       "q": 0.1,
       "q3": 0.01,
-      "r3": 1.2369316876852983,
-      "psi": 1.3258176636680326,
+      "s3": 1.4705441169852744,
+      "psi": 0.9544993893988254,
       "magnification": 5.030958037997055
     },
     {
@@ -59,8 +60,8 @@
       "s": 0.8,
       "q": 0.7,
       "q3": 0.4,
-      "r3": 1.1,
-      "psi": 1.3,
+      "s3": 1.2670433967270565,
+      "psi": 0.9909108676231225,
       "magnification": 5.680293416433591
     },
     {
@@ -73,8 +74,8 @@
       "s": 1.6,
       "q": 0.03,
       "q3": 0.0003,
-      "r3": 2.5,
-      "psi": 0.9,
+      "s3": 3.06209729974125,
+      "psi": 0.6938927678568475,
       "magnification": 6.221047842310977
     },
     {
@@ -87,8 +88,8 @@
       "s": 1.1,
       "q": 1e-06,
       "q3": 1e-06,
-      "r3": 1.6,
-      "psi": 0.9,
+      "s3": 1.9891037037209423,
+      "psi": 0.6816747418800845,
       "magnification": 18.139394034253137,
       "reference_tolerance": 1e-07,
       "reference_relative_tolerance": 1e-07,
@@ -104,8 +105,8 @@
       "s": 1.07,
       "q": 0.05,
       "q3": 0.0005,
-      "r3": 0.74,
-      "psi": -1.1,
+      "s3": 1.092237340940499,
+      "psi": -0.6482602382157807,
       "magnification": 8.451138500834201,
       "reference_validation": "Tol=RelTol=1e-9 gives 8.451138500805165. A forced polar full solve gives 6.76715."
     }
@@ -121,7 +122,7 @@
       "alpha",
       "rho",
       "q3",
-      "r3",
+      "s3",
       "psi"
     ],
     "parameters": [
@@ -133,20 +134,20 @@
       0.8726646259971648,
       0.01,
       0.01,
-      1.2369316876852983,
-      1.3258176636680326
+      1.4705441169852744,
+      0.9544993893988254
     ],
     "derivatives": [
       43.34188849206555,
       2.147571045831853,
       161.1361859126248,
       -103.96622052333271,
-      -39.401887522494405,
+      -39.793029662860135,
       51.32611403375619,
       94.17765641828169,
       81.41291274910145,
-      0.08773991719834838,
-      -0.9702804289801746
+      0.36638455558346544,
+      -1.0281023916647314
     ],
     "reference_method": "centered finite difference; step halving checked",
     "reference_tolerance": 1e-09,
@@ -187,11 +188,11 @@
       ],
       "derivatives": [
         593.9501322227869,
-        89.01561087165888
+        117.92743137492678
       ],
       "reference_notes": [
         "q3: VBM 5.3.5 MultiMagDark, Tol=RelTol=1e-8; centered step 5e-6; step-halving change 3.3e-5 relative.",
-        "r3: SciPy adaptive mu integration of VBM 5.3.5 uniform disks, Tol=RelTol=1e-10; centered step 1e-4. Individual integral error estimates below 9e-9; half-step FD validation was not completed within the bounded check."
+        "s3: SciPy adaptive mu integration of VBM 5.3.5 uniform disks, Tol=RelTol=1e-9. A centered step of 2.5e-5 agrees with 5e-5 to 2.7e-6 relative. Direct MultiMagDark at Tol=RelTol=1e-8 differs by 4.2e-4 relative."
       ]
     }
   ]

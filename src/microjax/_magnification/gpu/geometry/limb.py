@@ -8,8 +8,7 @@ from typing import Tuple
 
 import jax.numpy as jnp
 
-from microjax.lens_geometry import binary_geometry, triple_lens_geometry
-from microjax.point_source import _images_point_source, lens_eq
+from microjax.point_source import _images_point_source, _midpoint_parameters, lens_eq
 from microjax.poly_solver import poly_roots
 
 from ...coefficients import binary_quintic_coefficients
@@ -84,8 +83,7 @@ def _polish_triple_limb_images(
     a: Array,
     e1: Array,
     e2: Array,
-    r3: Array,
-    psi: Array,
+    r3_complex: Array,
 ) -> Tuple[Array, Array]:
     """Refine the physical triple-lens images in the midpoint frame.
 
@@ -94,8 +92,8 @@ def _polish_triple_limb_images(
     to the same physical image and corrupt the limb trace.
     """
 
-    lens_params = {"a": a, "e1": e1, "e2": e2, "r3": r3, "psi": psi}
-    lens_positions = jnp.asarray([a, -a, r3 * jnp.exp(1.0j * psi)])
+    lens_params = {"a": a, "e1": e1, "e2": e2, "r3_complex": r3_complex}
+    lens_positions = jnp.asarray([a, -a, r3_complex])
     lens_masses = jnp.asarray([e1, e2, 1.0 - e1 - e2])
     determinant_floor = jnp.sqrt(jnp.finfo(image.real.dtype).eps)
     polished = image
@@ -153,56 +151,22 @@ def calc_source_limb(
         rho * jnp.exp(1.0j * jnp.linspace(0.0, 2 * jnp.pi, Nlimb)),
         dtype=jnp.asarray(w_center).dtype,
     )
-    if nlenses == 2:
-        s, q = _params["s"], _params["q"]
-        geometry = binary_geometry(s, q)
-        shifted = geometry.shifted
-        _params = {"q": q, "s": s, "a": geometry.a, "e1": geometry.e1}
-    elif nlenses == 3:
-        s, q, q3, r3, psi = (
-            _params["s"],
-            _params["q"],
-            _params["q3"],
-            _params["r3"],
-            _params["psi"],
-        )
-        geometry = triple_lens_geometry(s, q, q3, r3, psi)
-        shifted = geometry.shifted
-        _params = {
-            "a": geometry.a,
-            "r3": r3,
-            "e1": geometry.e1,
-            "e2": geometry.e2,
-            "q": q,
-            "s": s,
-            "q3": q3,
-            "psi": psi,
-        }
-    else:
-        raise ValueError("Only 2 or 3 lenses are supported.")
-
-    w_limb_shift = w_limb - shifted
+    geometry, midpoint = _midpoint_parameters(nlenses, _params)
+    w_limb_shift = w_limb - geometry.shifted
     if nlenses == 2:
         # Construct the binary quintic at its physical low-q scale while
         # retaining one independent batched solve per limb point.  This is the
         # GPU path: unlike the CPU continuation tracer, it exposes the
         # complete limb dimension to XLA/GPU parallelism.
-        quintic = binary_quintic_coefficients(w_limb, s=s, q=q)
+        quintic = binary_quintic_coefficients(w_limb, s=_params["s"], q=_params["q"])
         image_com = jnp.moveaxis(poly_roots(quintic.coefficients), -1, 0)
         image_com = image_com + quintic.image_shift
-        image = image_com - shifted
-        residual = jnp.abs(
-            lens_eq(image, nlenses=2, a=_params["a"], e1=_params["e1"])
-            - w_limb_shift[None, :]
-        )
+        image = image_com - geometry.shifted
+        residual = jnp.abs(lens_eq(image, nlenses=2, **midpoint) - w_limb_shift[None, :])
         mask = jnp.isfinite(residual) & (residual < 1.0e-6)
-        image, mask = _polish_binary_limb_images(
-            image, mask, w_limb_shift, _params["a"], _params["e1"]
-        )
+        image, mask = _polish_binary_limb_images(image, mask, w_limb_shift, **midpoint)
     else:
-        image, mask = _images_point_source(w_limb_shift, nlenses=nlenses, **_params)
-        image, mask = _polish_triple_limb_images(
-            image, mask, w_limb_shift, geometry.a, geometry.e1, geometry.e2, r3, psi
-        )
-    image_limb = image + shifted
+        image, mask = _images_point_source(w_limb_shift, nlenses=3, **midpoint)
+        image, mask = _polish_triple_limb_images(image, mask, w_limb_shift, **midpoint)
+    image_limb = image + geometry.shifted
     return image_limb, mask

@@ -8,11 +8,11 @@ For a fit made with VBMicrolensing, see :ref:`the angle conversion <vbm-coordina
 
 .. figure:: _static/coordinates_binary.svg
    :width: 100%
-   :alt: The source moves up and to the right at 30 degrees. The perpendicular from the origin O to the track points along positive beta. The midpoint M lies to the right of O.
+   :alt: The source moves up and to the right at 30 degrees. The perpendicular from the origin O to the track points along positive beta.
 
    The maroon circle marks the source at closest approach to :math:`O`.
    With :math:`s=1.2` and :math:`q=1/3`, the two lenses lie at :math:`-0.3`
-   and :math:`+0.9`. Their midpoint :math:`M` lies at :math:`+0.3`.
+   and :math:`+0.9`.
 
 The lens frame
 --------------
@@ -22,23 +22,19 @@ Measure angular distances in units of the Einstein radius of the
 points up. Their orientation on the sky follows the binary.
 
 The separation :math:`s` and mass ratio :math:`q=m_2/m_1` fix the
-positions :math:`z_1,z_2` of the lenses and their midpoint :math:`M`.
+positions of the two lenses.
 
 .. math::
 
    z_1=-\frac{q\,s}{1+q},\qquad
-   z_2=\frac{s}{1+q},\qquad
-   M=\frac{z_1+z_2}{2}=\frac{s(1-q)}{2(1+q)}.
+   z_2=\frac{s}{1+q}.
 
 Use :math:`w=x+iy` measured from :math:`O` for ``mag_binary``,
 ``mag_triple`` and ``mag_point_source``. The critical curves and caustics
 returned by ``critical_and_caustic_curves`` use the same origin. You can
 plot the trajectory and the caustics together without a shift.
 
-The lower-level :ref:`lens mapping <midpoint-frame>` uses :math:`M`.
-To check an image :math:`z` of a source :math:`w`, pass :math:`z-M` to
-``lens_eq`` and compare its output with :math:`w-M`. In this frame the
-lenses lie at :math:`-s/2` and :math:`+s/2`.
+For the internal coordinates of ``lens_eq``, see :ref:`midpoint-frame`.
 
 The source track
 ----------------
@@ -148,7 +144,9 @@ produce the same magnification.
    w = source_trajectory(times, t0, tE, u0, alpha)
 
    alpha_vbm = (alpha + np.pi) % (2 * np.pi)
-   vbm_params = [np.log(s), np.log(q), u0, alpha_vbm, np.log(rho), np.log(tE), t0]
+   vbm_params = [
+       np.log(s), np.log(q), u0, alpha_vbm, np.log(rho), np.log(tE), t0,
+   ]
    _, y1, y2 = VBM.BinaryLightCurve(vbm_params, times.tolist())
    w_vbm = np.asarray(y1) + 1j * np.asarray(y2)
    np.testing.assert_allclose(w_vbm, w, rtol=0, atol=1e-12)
@@ -201,33 +199,44 @@ Three implementation details matter for close numerical comparisons.
 Locating a third lens
 ---------------------
 
-Keep :math:`O` at the centre of mass of **lenses 1 and 2**. In microJAX
-the offset :math:`d_3=r_3 e^{i\psi}` starts at the midpoint :math:`M`.
-In `VBM TripleLightCurve`_ the offset starts at lens 1. Both angles
-are measured from the positive binary axis.
+Measure both separations from **lens 1**. The distance to lens 2 is
+:math:`s`, and the distance to lens 3 is :math:`s_3`. Measure :math:`\psi`
+counterclockwise from the positive :math:`x` axis towards lens 3.
+The source track still uses the centre of mass of lenses 1 and 2.
+
+.. math::
+
+   z_2-z_1=s,\qquad z_3-z_1=s_3\,e^{i\psi}.
 
 .. figure:: _static/coordinates_triple.svg
    :width: 100%
-   :alt: A solid arrow from midpoint M and a dashed arrow from lens 1 reach the same third lens. Their starting points differ by half the binary separation.
+   :alt: The two separations s and s3 start at lens 1. The angle psi opens from the horizontal binary axis toward lens 3. The source origin O lies between lenses 1 and 2.
 
-   With the binary above, :math:`d_3=0.3+0.6i` puts lens 3 at
-   :math:`z_3=M+d_3=0.6+0.6i`. Its displacement from lens 1 is
-   :math:`0.9+0.6i`.
+   Lens 1 is at :math:`-0.3`. Moving :math:`0.9` to the right and
+   :math:`0.6` up from there puts lens 3 at :math:`0.6+0.6i`.
 
-Add :math:`s/2` to the real part of the displacement before converting
-back to polar coordinates. The VBM angle in the diagram is
-:math:`\psi_{13}=\arg(d_3+s/2)`. The source track keeps the same origin.
+microJAX and `VBM TripleLightCurve`_ use the same geometry. microJAX
+appends :math:`(q_3,s_3,\psi)` with :math:`q_3=m_3/m_1`, while VBM
+appends :math:`(\ln s_3,\ln q_3,\psi)`. Apply the
+:ref:`angle conversion <vbm-coordinates>` for :math:`\alpha` only.
 
 .. code-block:: python
 
    q3 = 0.02
-   d3 = 0.3 + 0.6j
-   parameters = [t0, tE, u0, q, s, alpha, rho, q3, abs(d3), np.angle(d3)]
-   d13 = s / 2 + d3
-   vbm_triple_params = vbm_params + [np.log(abs(d13)), np.log(q3), np.angle(d13)]
+   d13 = 0.9 + 0.6j  # from lens 1 to lens 3
+   s3, psi = abs(d13), np.angle(d13)
+   parameters = [t0, tE, u0, q, s, alpha, rho, q3, s3, psi]
+   vbm_triple_params = vbm_params + [np.log(s3), np.log(q3), psi]
 
 See the :ref:`triple-lens example <triple-example>` for a full light
 curve and its derivatives.
+
+.. note::
+
+   If you have a saved fit using the former midpoint distance ``r3``,
+   convert the last two entries together. Compute
+   ``d13 = s / 2 + r3 * np.exp(1j * psi_old)`` and take its magnitude
+   and angle as above. The array length is unchanged.
 
 .. _binary lens coordinates: https://github.com/valboz/VBMicrolensing/blob/main/docs/python/BinaryLenses.md
 .. _trajectory equations: https://github.com/valboz/VBMicrolensing/blob/main/docs/python/LightCurves.md#binary-lens-light-curve

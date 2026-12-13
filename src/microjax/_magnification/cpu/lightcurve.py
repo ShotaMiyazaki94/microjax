@@ -129,7 +129,7 @@ def mag_binary(
 
 
 @jit
-def mag_triple(w_points, rho, *, s, q, q3, r3, psi, u1=0.0):
+def mag_triple(w_points, rho, *, s, q, q3, s3, psi, u1=0.0):
     """Return triple-lens magnifications and statuses in trajectory order.
 
     Source centres use the binary centre of mass. The multipole calculation
@@ -139,14 +139,15 @@ def mag_triple(w_points, rho, *, s, q, q3, r3, psi, u1=0.0):
     w_points = jnp.asarray(w_points)
     if w_points.shape[0] == 0:
         return CpuMagnificationResult(jnp.zeros_like(w_points.real), jnp.zeros(w_points.shape, dtype=jnp.int32))
-    lens = triple_lens(s, q, q3, r3, psi)
-    geometry = triple_lens_geometry(s, q, q3, r3, psi)
+    geometry = triple_lens_geometry(s, q, q3, s3, psi)
+    lens = triple_lens(s, q, geometry)
     distances = jnp.abs(lens.positions[:, None] - lens.positions[None, :])
     valid_lens = (
         jnp.all(jnp.isfinite(lens.positions))
         & jnp.all(jnp.isfinite(lens.masses) & (lens.masses > 0))
         & jnp.all((distances > 0) | jnp.eye(3, dtype=bool))
         & (s > 0)
+        & (s3 > 0)
         & (rho > 0)
     )
 
@@ -159,14 +160,13 @@ def mag_triple(w_points, rho, *, s, q, q3, r3, psi, u1=0.0):
         # Multipole utilities use the internal midpoint frame and image-first axes.
         z = (images - geometry.shifted).T
         z_mask = mask.T
-        parameters = dict(a=geometry.a, e1=geometry.e1, e2=geometry.e2, r3=r3, psi=psi, r3_complex=geometry.r3_complex)
         values, corrections = mag_hexadecapole(
             z[..., None],
             z_mask[..., None],
             rho,
             nlenses=3,
             u1=jnp.stack((u1, jnp.zeros_like(u1))),
-            **parameters,
+            **geometry.midpoint_params,
         )
         accepted = _caustics_proximity_test(
             w_points - geometry.shifted,
@@ -175,7 +175,7 @@ def mag_triple(w_points, rho, *, s, q, q3, r3, psi, u1=0.0):
             rho,
             corrections[..., 1],
             nlenses=3,
-            **parameters,
+            **geometry.midpoint_params,
         )
         count = jnp.sum(mask, axis=-1)
         accepted = accepted & (count >= 4) & (count % 2 == 0)

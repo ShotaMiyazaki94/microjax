@@ -60,8 +60,9 @@ def lens_eq(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
     The primary at ``-a`` has the remaining mass.
 
     For ``nlenses=3``, supply the primary fraction ``e2`` explicitly.
-    The third mass has fraction ``1-e1-e2`` and position ``r3 * exp(1j*psi)``
-    with ``psi`` in radians. Distances use the total angular Einstein radius.
+    The third mass has fraction ``1-e1-e2``. Its complex position in this
+    frame is ``r3_complex = s3 * exp(1j*psi) - a``. Distances use the total
+    angular Einstein radius.
 
     The output has the shape of ``z``. For a proposed image of a source
     at ``w``, the magnitude of ``lens_eq(z, ...) - w`` measures its residual.
@@ -73,7 +74,7 @@ def lens_eq(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
         return z - e1 / (zbar - a) - (1.0 - e1) / (zbar + a)
 
     e2 = params["e2"]
-    r3 = params["r3"] * jnp.exp(1j * params["psi"])
+    r3 = params["r3_complex"]
     return (
         z
         - e1 / (zbar - a)
@@ -98,7 +99,7 @@ def lens_eq_det_jac(z: jax.Array, nlenses: int = 2, **params) -> jax.Array:
         shear = e1 / (zbar - a) ** 2 + (1.0 - e1) / (zbar + a) ** 2
     else:
         e2 = params["e2"]
-        r3 = params["r3"] * jnp.exp(1j * params["psi"])
+        r3 = params["r3_complex"]
         shear = (
             e1 / (zbar - a) ** 2
             + e2 / (zbar + a) ** 2
@@ -119,9 +120,8 @@ def _midpoint_parameters(nlenses, params):
         lens = binary_geometry(s, q)
         return lens, dict(a=lens.a, e1=lens.e1)
 
-    r3, psi = params["r3"], params["psi"]
-    lens = triple_lens_geometry(s, q, params["q3"], r3, psi)
-    return lens, dict(a=lens.a, e1=lens.e1, e2=lens.e2, r3=r3, psi=psi)
+    lens = triple_lens_geometry(s, q, params["q3"], params["s3"], params["psi"])
+    return lens, lens.midpoint_params
 
 
 @partial(jit, static_argnames=("npts", "nlenses"))
@@ -179,8 +179,7 @@ def _images_point_source(w: jax.Array, nlenses: int = 2, **params):
         z = poly_roots(_poly_coeffs_binary(w, a, e1))
         tolerance = 1e-6
     else:
-        r3 = params["r3"] * jnp.exp(1j * params["psi"])
-        coeffs, shift_cm = _poly_coeffs_triple_CM(w, a, r3, e1, params["e2"])
+        coeffs, shift_cm = _poly_coeffs_triple_CM(w, a, params["r3_complex"], e1, params["e2"])
         z = poly_roots(coeffs) + shift_cm
         tolerance = 1e-3
 
@@ -197,9 +196,9 @@ def mag_point_source(w, nlenses=2, **params):
     of mass of lenses 1 and 2. Use the total angular Einstein radius for
     all distances. For a binary, pass separation ``s`` and ratio ``q = m2/m1``.
 
-    For a triple, set ``nlenses=3`` and add ``q3 = m3/m1``, ``r3`` and ``psi``.
-    The third lens lies at distance ``r3`` and angle ``psi`` (radians) from
-    the binary midpoint. The source origin stays fixed.
+    For a triple, set ``nlenses=3`` and add ``q3 = m3/m1``, ``s3`` and ``psi``.
+    Lens 3 lies at distance ``s3`` from lens 1. Measure ``psi`` counterclockwise
+    from the positive real axis in radians. The source origin stays fixed.
 
     The result has the shape of ``w``. Each image contributes ``1 / abs(detJ)``,
     so the point-source magnification diverges on a caustic.

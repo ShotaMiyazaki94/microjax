@@ -22,7 +22,7 @@ from microjax.point_source import critical_and_caustic_curves
 
 jax.config.update("jax_enable_x64", True)
 
-PARAMETER_NAMES = ("t0", "tE", "u0", "q", "s", "alpha", "rho", "q3", "r3", "psi")
+PARAMETER_NAMES = ("t0", "tE", "u0", "q", "s", "alpha", "rho", "q3", "s3", "psi")
 PARAMETER_LABELS = (
     r"$\partial A / \partial t_0$",
     r"$\partial A / \partial t_E$",
@@ -32,7 +32,7 @@ PARAMETER_LABELS = (
     r"$\partial A / \partial \alpha$",
     r"$\partial A / \partial \rho$",
     r"$\partial A / \partial q_3$",
-    r"$\partial A / \partial r_3$",
+    r"$\partial A / \partial s_3$",
     r"$\partial A / \partial \psi$",
 )
 
@@ -93,7 +93,7 @@ def save_jacobian_plot(
     import matplotlib.pyplot as plt
     from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
-    _, _, _, q, s, _, rho, q3, r3, psi = params
+    _, _, _, q, s, _, rho, q3, s3, psi = params
     positions = trajectory(params, times)
     critical_curves, caustic_curves = critical_and_caustic_curves(
         npts=1000,
@@ -101,7 +101,7 @@ def save_jacobian_plot(
         q=q,
         s=s,
         q3=q3,
-        r3=r3,
+        s3=s3,
         psi=psi,
     )
 
@@ -132,8 +132,8 @@ def save_jacobian_plot(
     inset.add_collection(
         mpl.collections.PatchCollection(circles, match_original=True, alpha=0.05, edgecolor="blue", linewidth=0.5)
     )
-    shift = 0.5 * s * (1.0 - q) / (1.0 + q)
-    lens_positions = np.asarray([-0.5 * s + shift, 0.5 * s + shift, r3 * np.exp(1j * psi) + shift])
+    z1 = -s * q / (1 + q)
+    lens_positions = np.asarray([z1, z1 + s, z1 + s3 * np.exp(1j * psi)])
     inset.plot(lens_positions.real, lens_positions.imag, "x", color="black", ms=3)
     inset.set(
         xlabel=r"$\mathrm{Re}(w)$",
@@ -230,9 +230,8 @@ def main():
 
     t0, t_e, u0 = 0.0, 10.0, 0.1
     q, s, alpha, rho = 0.1, 1.1, np.deg2rad(50.0), 0.01
-    q3, r3_complex = 0.01, 0.3 + 1.2j
-    r3, psi = np.abs(r3_complex), np.angle(r3_complex)
-    params = jnp.asarray([t0, t_e, u0, q, s, alpha, rho, q3, r3, psi])
+    q3, d13 = 0.01, 0.85 + 1.2j  # from lens 1 to lens 3
+    params = jnp.asarray([t0, t_e, u0, q, s, alpha, rho, q3, abs(d13), np.angle(d13)])
     times = t0 + jnp.linspace(-0.5 * t_e, t_e, config["n_points"])
     model = make_model(u1=args.u1, n_limb=config["n_limb"])
 

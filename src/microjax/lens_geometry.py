@@ -42,19 +42,25 @@ class TripleLensGeometry(NamedTuple):
     shifted: jnp.ndarray
     total_shifted: jnp.ndarray
 
+    @property
+    def midpoint_params(self):
+        """Return the lens-equation inputs for images relative to the binary midpoint."""
+        return dict(a=self.a, e1=self.e1, e2=self.e2, r3_complex=self.r3_complex)
+
 
 def triple_lens_geometry(
     s: float,
     q: float,
     q3: float,
-    r3: float,
+    s3: float,
     psi: float,
 ) -> TripleLensGeometry:
     """Convert ``s``, ``q = m2/m1`` and ``q3 = m3/m1`` to triple-lens geometry.
 
-    In the midpoint frame, the primary at ``-a`` has fraction ``e2``, the
-    secondary at ``+a`` has ``e1``, and the third lens at ``r3 * exp(1j*psi)``
-    has ``e3``. The angle ``psi`` is in radians.
+    Measure ``s3`` from lens 1 to lens 3 and ``psi`` counterclockwise from
+    the lens 1 to lens 2 direction in radians. In the midpoint frame,
+    lens 1 is at ``-a``, so lens 3 is at ``r3_complex = -a + s3 * exp(1j*psi)``.
+    The mass fractions of lenses 1, 2 and 3 are ``e2``, ``e1`` and ``e3``.
 
     The midpoint is at ``shifted`` relative to the binary centre of mass
     and at ``total_shifted`` relative to the three-body centre of mass.
@@ -66,7 +72,7 @@ def triple_lens_geometry(
     e1 = q / total_mass
     e2 = 1.0 / total_mass
     e3 = q3 / total_mass
-    r3_complex = r3 * jnp.exp(1j * psi)
+    r3_complex = s3 * jnp.exp(1j * psi) - a
     total_center_of_mass_midpoint = -a * e2 + a * e1 + e3 * r3_complex
     total_shifted = -total_center_of_mass_midpoint
     return TripleLensGeometry(

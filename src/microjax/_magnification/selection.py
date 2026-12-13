@@ -51,11 +51,7 @@ def _caustics_proximity_test(
 
     elif nlenses == 3:
         a, e1, e2 = params["a"], params["e1"], params["e2"]
-        if "r3_complex" in params:
-            r3_complex = params["r3_complex"]
-        else:
-            r3_complex = params["r3"] * jnp.exp(1j * params["psi"])
-        lens_positions = jnp.asarray([a, -a, r3_complex])
+        lens_positions = jnp.asarray([a, -a, params["r3_complex"]])
         lens_masses = jnp.asarray([e1, e2, 1.0 - e1 - e2])
     else:
         raise ValueError("nlenses must be 2 or 3")

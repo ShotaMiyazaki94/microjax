@@ -39,7 +39,7 @@ def test_factory_binds_solver_and_settings(monkeypatch, lens):
     w = jnp.asarray([0.1 + 0.2j])
     mag_kwargs = dict(s=1.0, q=0.1, u1=0.5)
     if lens == "triple":
-        mag_kwargs.update(q3=0.01, r3=1.2, psi=0.7)
+        mag_kwargs.update(q3=0.01, s3=1.2, psi=0.7)
     np.testing.assert_array_equal(mag_gpu(w, 0.01, **mag_kwargs), w.real + 0.02)
     np.testing.assert_array_equal(mag_default(w, 0.01, **mag_kwargs), mag_cpu(w, 0.01, **mag_kwargs))
     np.testing.assert_array_equal(mag_info(w, 0.01, **mag_kwargs).magnification, w.real + 0.01)
@@ -47,7 +47,7 @@ def test_factory_binds_solver_and_settings(monkeypatch, lens):
 
     parameters = [0.0, 1.0, 0.2, mag_kwargs["q"], mag_kwargs["s"], 0.0, 0.01]
     if lens == "triple":
-        parameters += [mag_kwargs["q3"], mag_kwargs["r3"], mag_kwargs["psi"]]
+        parameters += [mag_kwargs["q3"], mag_kwargs["s3"], mag_kwargs["psi"]]
     parameters = jnp.asarray(parameters)
     times = jnp.asarray([0.1])
     np.testing.assert_array_equal(curve_default(parameters=parameters, times=times), times + 0.01)

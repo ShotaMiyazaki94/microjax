@@ -34,10 +34,10 @@ Triple lens
 
    python example/cpu/lightcurve.py --lens triple
 
-The triple model appends ``q3, r3, psi`` to the seven binary parameters.
-Here the third lens is at ``0.3 + 1.2j`` relative to the **binary midpoint**.
-The :ref:`third-lens diagram <third-lens-coordinates>` shows how this
-offset relates to the binary centre of mass used for the source trajectory.
+The triple model appends ``q3, s3, psi`` to the seven binary parameters.
+Here the third lens is at ``0.85 + 1.2j`` relative to **lens 1**.
+The :ref:`third-lens diagram <third-lens-coordinates>` shows how to
+measure both separations and the angle between them.
 
 .. code-block:: python
 
@@ -47,11 +47,11 @@ offset relates to the binary centre of mass used for the source trajectory.
    import jax.numpy as jnp
    import microjax as mj
 
-   d3 = 0.3 + 1.2j  # from the midpoint of lenses 1 and 2
-   # t0, tE, u0, q, s, alpha, rho, q3, r3, psi
+   d13 = 0.85 + 1.2j  # from lens 1 to lens 3
+   # t0, tE, u0, q, s, alpha, rho, q3, s3, psi
    parameters = jnp.array([
        0.0, 10.0, 0.1, 0.1, 1.1, jnp.deg2rad(50.0), 0.01,
-       0.01, abs(d3), jnp.angle(d3),
+       0.01, abs(d13), jnp.angle(d13),
    ])
    times = jnp.linspace(-5.0, 10.0, 1000)
    lightcurve = mj.make_triple_lightcurve(backend="cpu")
@@ -62,7 +62,7 @@ offset relates to the binary centre of mass used for the source trajectory.
    :width: 100%
 
    The last three panels show the sensitivity to the third lens's
-   mass ratio, distance from the midpoint and position angle.
+   mass ratio, distance from lens 1 and position angle.
 
 Running on a GPU
 ----------------

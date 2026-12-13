@@ -23,9 +23,11 @@ uses the same event.
 python example/cpu/lightcurve.py --lens triple
 ```
 
-The 1000 × 10 Jacobian adds `q3, r3, psi`. The third lens has
-`q3=0.01` and lies at `0.3+1.2j` relative to the binary midpoint,
-as in the [GPU example](../gpu/jacobian-triple/README.md).
+The 1000 × 10 Jacobian adds `q3, s3, psi`. As in the
+[GPU example](../gpu/jacobian-triple/README.md), the third lens has
+`q3=0.01` and lies at `d13 = 0.85 + 1.2j` relative to lens 1.
+Its separation is `s3 = abs(d13)` and its angle from the binary axis
+is `psi = np.angle(d13)` in radians.
 
 ![Triple light curve, caustics, source trajectory and ten parameter derivatives](triple_jacobian.png)
 

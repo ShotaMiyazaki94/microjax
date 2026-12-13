@@ -112,7 +112,7 @@ def mag_uniform_triple_boundary(
     s: float,
     q: float,
     q3: float,
-    r3: float,
+    s3: float,
     psi: float,
     Nlimb: int = 500,
     margin_r: float = 0.5,
@@ -131,7 +131,7 @@ def mag_uniform_triple_boundary(
     """Return the image area divided by the source area ``π rho**2``.
 
     ``w_center`` is relative to the binary centre of mass. The third lens
-    is at ``r3 * exp(1j * psi)`` relative to the binary midpoint. ``Nlimb``
+    is at ``s3 * exp(1j * psi)`` relative to lens 1. ``Nlimb``
     sets the number of samples used to locate radial intervals. The
     light-curve solver uses a fixed radial pass with local coordinates
     for compact images. Adaptive integration uses global coordinates.
@@ -150,29 +150,16 @@ def mag_uniform_triple_boundary(
         raise ValueError("radial_chunk_size must be positive")
     if _compact_local_chart and radial_strategy != "fixed":
         raise ValueError("the compact-image chart requires fixed radial integration")
-    geometry = triple_lens_geometry(s, q, q3, r3, psi)
-    lens_params = {
-        "s": s,
-        "q": q,
-        "q3": q3,
-        "r3": r3,
-        "psi": psi,
-        "a": geometry.a,
-        "e1": geometry.e1,
-        "e2": geometry.e2,
-    }
+    geometry = triple_lens_geometry(s, q, q3, s3, psi)
     w_center_shifted = w_center - geometry.shifted
-    image_limb, mask_limb = calc_source_limb(w_center, rho, Nlimb, nlenses=3, **lens_params)
+    image_limb, mask_limb = calc_source_limb(w_center, rho, Nlimb, nlenses=3, s=s, q=q, q3=q3, s3=s3, psi=psi)
     origin_inside = (
         triple_level_set(
             jnp.asarray(0.0 + 0.0j),
             w_center_shifted,
             rho,
             geometry.shifted,
-            a=geometry.a,
-            e1=geometry.e1,
-            e2=geometry.e2,
-            r3_complex=geometry.r3_complex,
+            **geometry.midpoint_params,
         )
         <= 0.0
     )
@@ -189,11 +176,8 @@ def mag_uniform_triple_boundary(
             w_center_shifted=w_center_shifted,
             origin_inside=origin_inside,
             shifted=geometry.shifted,
-            a=geometry.a,
-            e1=geometry.e1,
-            e2=geometry.e2,
-            r3_complex=geometry.r3_complex,
             lens_margin_parameters=margin_parameters,
+            **geometry.midpoint_params,
         )
         topology = charted.topology
         interval_parameters = charted.interval_parameters
@@ -224,8 +208,6 @@ def mag_uniform_triple_boundary(
     e1_grid = jnp.asarray(geometry.e1, dtype=real_dtype)
     e2_grid = jnp.asarray(geometry.e2, dtype=real_dtype)
     r3_complex_grid = jnp.asarray(geometry.r3_complex, dtype=complex_dtype)
-    r3_grid = jnp.asarray(r3, dtype=real_dtype)
-    psi_grid = jnp.asarray(psi, dtype=real_dtype)
     w_center_shifted_grid = jnp.asarray(w_center_shifted, dtype=complex_dtype)
     angular_atol_grid = jnp.asarray(angular_atol, dtype=real_dtype)
     relative_tolerance_grid = jnp.asarray(relative_tolerance, dtype=real_dtype)
@@ -269,8 +251,7 @@ def mag_uniform_triple_boundary(
                 a=a_grid,
                 e1=e1_grid,
                 e2=e2_grid,
-                r3=r3_grid,
-                psi=psi_grid,
+                r3_complex=r3_complex_grid,
             )
             distance = jnp.nan_to_num(distance, nan=jnp.inf, posinf=jnp.inf, neginf=jnp.inf)
             return _compact_edge_intensity(distance / rho_grid)

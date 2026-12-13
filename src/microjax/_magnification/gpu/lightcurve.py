@@ -81,7 +81,7 @@ def _triple_prefilter(
     s: float,
     q: float,
     q3: float,
-    r3: float,
+    s3: float,
     psi: float,
 ) -> tuple[Array, Array]:
     """Return a hexadecapole estimate and a boolean acceptance mask per source.
@@ -90,16 +90,9 @@ def _triple_prefilter(
     frame for both the point-source solve and the caustic proximity test.
     """
 
-    lens = triple_lens_geometry(s, q, q3, r3, psi)
+    lens = triple_lens_geometry(s, q, q3, s3, psi)
     w_points_shifted = w_points - lens.shifted
-    lens_params = {
-        "a": lens.a,
-        "e1": lens.e1,
-        "e2": lens.e2,
-        "r3": r3,
-        "psi": psi,
-        "r3_complex": lens.r3_complex,
-    }
+    lens_params = lens.midpoint_params
     z, z_mask = _images_point_source(w_points_shifted, nlenses=3, **lens_params)
     mu_multi, delta_mu_multi = mag_hexadecapole(
         z,
@@ -262,7 +255,7 @@ def mag_triple(
     s: float,
     q: float,
     q3: float,
-    r3: float,
+    s3: float,
     psi: float,
     u1: float = 0.0,
     config: TripleMagConfig = DEFAULT_TRIPLE_CONFIG,
@@ -271,8 +264,8 @@ def mag_triple(
 
     Use the binary conventions of ``mag_binary`` for ``s``, ``q`` and ``u1``.
     Positions and ``rho`` use the Einstein radius of the total mass. The
-    third lens has ``q3 = m3/m1`` and lies at ``r3 * exp(1j*psi)`` relative
-    to the binary midpoint. The source origin remains the binary centre of mass.
+    third lens has ``q3 = m3/m1`` and lies at ``s3 * exp(1j*psi)`` relative
+    to lens 1. The source origin remains the centre of mass of lenses 1 and 2.
 
     Positions that fail the hexadecapole checks use 31 radial nodes per
     interval. Local polar coordinates resolve small isolated images. For a
@@ -280,14 +273,14 @@ def mag_triple(
     taper. A failed boundary or image-region check produces ``NaN``.
     """
 
-    multipole, accepted = _triple_prefilter(w_points, rho, u1, s, q, q3, r3, psi)
+    multipole, accepted = _triple_prefilter(w_points, rho, u1, s, q, q3, s3, psi)
 
     options = dict(
         **_boundary_options(config),
         s=s,
         q=q,
         q3=q3,
-        r3=r3,
+        s3=s3,
         psi=psi,
         _compact_local_chart=True,
     )
@@ -302,4 +295,5 @@ def mag_triple(
             )
         return _validated_magnification(result)
 
-    return _integrate_selected(w_points, multipole, accepted, boundary, config)
+    values = _integrate_selected(w_points, multipole, accepted, boundary, config)
+    return jnp.where(s3 > 0, values, jnp.nan)

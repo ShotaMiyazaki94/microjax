@@ -15,7 +15,8 @@ from microjax._magnification.gpu.integrators.triple import _compact_edge_intensi
 from microjax._magnification.gpu.geometry.topology import _polish_sampled_turning_radii
 from microjax.point_source import mag_point_source
 
-PARAMS = {"s": 0.9, "q": 0.3, "q3": 0.2, "r3": 0.4, "psi": 0.7}
+D13 = 0.45 + 0.4 * np.exp(0.7j)
+PARAMS = {"s": 0.9, "q": 0.3, "q3": 0.2, "s3": abs(D13), "psi": np.angle(D13)}
 
 
 def test_triple_soft_edge_bridge_keeps_hard_primal_and_uses_soft_tangent():
@@ -79,8 +80,8 @@ def test_triple_uniform_boundary_reverse_matches_forward_mode():
             s=0.9,
             q=0.3,
             q3=q3,
-            r3=0.4,
-            psi=0.7,
+            s3=PARAMS["s3"],
+            psi=PARAMS["psi"],
             Nlimb=30,
             angular_atol=1e-3,
         )

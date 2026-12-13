@@ -245,7 +245,6 @@ def mag_hexadecapole(
     the image index first. The boolean array ``z_mask`` selects the physical
     images and has the same shape. Use the linear limb-darkening coefficient
     ``u1`` and the lens parameters of :func:`microjax.point_source.lens_eq`.
-    For triples, ``r3_complex`` can replace ``r3`` and ``psi``.
 
     Return the magnification and the sum of the absolute quadrupole and
     hexadecapole corrections over physical images. The second value measures
@@ -267,10 +266,7 @@ def mag_hexadecapole(
         )
     elif nlenses == 3:
         a, e1, e2 = params["a"], params["e1"], params["e2"]
-        if "r3_complex" in params:
-            r3_complex = params["r3_complex"]
-        else:
-            r3_complex = params["r3"] * jnp.exp(1j * params["psi"])
+        r3_complex = params["r3_complex"]
         W = (
             lambda k: (-1) ** (k - 1)
             * factorial(k - 1)

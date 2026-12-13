@@ -21,7 +21,8 @@ from microjax.lens_geometry import triple_lens_geometry
 from tests.utils.gpu import has_cuda
 
 
-PARAMS = {"s": 0.9, "q": 0.3, "q3": 0.2, "r3": 0.4, "psi": 0.7}
+D13 = 0.45 + 0.4 * np.exp(0.7j)
+PARAMS = {"s": 0.9, "q": 0.3, "q3": 0.2, "s3": abs(D13), "psi": np.angle(D13)}
 
 
 def test_triple_config_has_the_one_pass_defaults():
@@ -57,8 +58,8 @@ def test_triple_scheduler_config_reaches_source_and_radial_batches(monkeypatch, 
     tile_sizes = []
     radial_settings = []
 
-    def fake_prefilter(w_points, rho, coefficient, s, q, q3, r3, psi):
-        del rho, coefficient, s, q, q3, r3, psi
+    def fake_prefilter(w_points, rho, coefficient, s, q, q3, s3, psi):
+        del rho, coefficient, s, q, q3, s3, psi
         return jnp.zeros(w_points.shape, dtype=w_points.real.dtype), jnp.zeros(
             w_points.shape, dtype=bool
         )
@@ -177,17 +178,11 @@ def test_triple_public_path_has_finite_forward_q3_derivative_on_gpu():
 def test_triple_small_angle_images_use_local_charts_with_consistent_value_and_forward_ad():
     if not has_cuda():
         pytest.skip("CUDA GPU not available")
-    params = {"s": 1.1, "q": 0.1, "q3": 0.03, "r3": abs(0.3 + 1.2j), "psi": np.angle(0.3 + 1.2j)}
+    params = {"s": 1.1, "q": 0.1, "q3": 0.03, "s3": abs(0.85 + 1.2j), "psi": np.angle(0.85 + 1.2j)}
     source = jnp.asarray(-0.39799824915516746 - 0.3187434605908351j)
     rho = 0.02
     geometry = triple_lens_geometry(**params)
-    lens_params = {
-        **params,
-        "a": geometry.a,
-        "e1": geometry.e1,
-        "e2": geometry.e2,
-    }
-    image_limb, mask_limb = calc_source_limb(source, rho, 80, nlenses=3, **lens_params)
+    image_limb, mask_limb = calc_source_limb(source, rho, 80, nlenses=3, **params)
     source_shifted = source - geometry.shifted
     origin_inside = triple_level_set(
         0.0 + 0.0j,
@@ -225,7 +220,7 @@ def test_triple_small_angle_images_use_local_charts_with_consistent_value_and_fo
         rho=rho,
         s=params["s"],
         q=params["q"],
-        r3=params["r3"],
+        s3=params["s3"],
         psi=params["psi"],
         Nlimb=80,
         angular_atol=1e-5,

@@ -17,13 +17,15 @@ from microjax.lens_geometry import triple_lens_geometry
 from microjax.point_source import lens_eq
 
 
+D13 = 0.45 + 0.4 * np.exp(0.7j)
+
+
 def _setup():
     """Express a common source centre in the binary centre-of-mass and midpoint frames."""
-    params = {"s": 0.9, "q": 0.3, "q3": 0.2, "r3": 0.4, "psi": 0.7}
-    geometry = triple_lens_geometry(**params)
+    geometry = triple_lens_geometry(0.9, 0.3, 0.2, abs(D13), np.angle(D13))
     center_cm = jnp.asarray(-0.1 + 0.2j)
     center_midpoint = center_cm - geometry.shifted
-    return params, geometry, center_cm, center_midpoint
+    return geometry, center_midpoint
 
 
 def _sampled_fourier_coefficients(radius, center_midpoint, rho, geometry, chart_center):
@@ -46,7 +48,7 @@ def _sampled_fourier_coefficients(radius, center_midpoint, rho, geometry, chart_
 
 
 def test_triple_denominator_cleared_level_set_matches_lens_equation():
-    params, geometry, _, center_midpoint = _setup()
+    geometry, center_midpoint = _setup()
     rho = 0.03
     z_cm = jnp.asarray([0.2 + 0.3j, -0.7 + 0.1j, 0.4 - 0.5j, 1.2 + 0.6j])
     z_midpoint = z_cm - geometry.shifted
@@ -63,11 +65,7 @@ def test_triple_denominator_cleared_level_set_matches_lens_equation():
     mapped = lens_eq(
         z_midpoint,
         nlenses=3,
-        a=geometry.a,
-        e1=geometry.e1,
-        e2=geometry.e2,
-        r3=params["r3"],
-        psi=params["psi"],
+        **geometry.midpoint_params,
     )
     rational = jnp.abs(mapped - center_midpoint) ** 2 - rho**2
     zbar = jnp.conjugate(z_midpoint)
@@ -77,7 +75,7 @@ def test_triple_denominator_cleared_level_set_matches_lens_equation():
 
 
 def test_triple_degree_four_fourier_level_set_matches_direct_evaluation():
-    _, geometry, _, center_midpoint = _setup()
+    geometry, center_midpoint = _setup()
     radius = jnp.asarray(0.8)
     rho = 0.03
     fourier = triple_level_set_fourier(
@@ -130,7 +128,7 @@ def test_triple_degree_four_fourier_level_set_matches_direct_evaluation():
 
 
 def test_analytic_triple_fourier_coefficients_match_removed_fft_path():
-    _, geometry, _, center_midpoint = _setup()
+    geometry, center_midpoint = _setup()
     cases = (
         (0.8, 0.03, 0.0 + 0.0j),
         (0.013, 0.03, 1.09 + 0.046j),
@@ -153,7 +151,7 @@ def test_analytic_triple_fourier_coefficients_match_removed_fft_path():
 
 
 def test_triple_fourier_level_set_supports_an_image_local_chart():
-    _, geometry, _, center_midpoint = _setup()
+    geometry, center_midpoint = _setup()
     radius = jnp.asarray(0.013)
     chart_center = jnp.asarray(1.09 + 0.046j)
     rho = 0.03
@@ -197,7 +195,7 @@ def test_triple_fourier_level_set_supports_an_image_local_chart():
 
 
 def test_triple_degree_eight_roots_match_dense_angular_oracle():
-    _, geometry, _, center_midpoint = _setup()
+    geometry, center_midpoint = _setup()
     rho = 0.03
     radius = jnp.asarray(0.8)
     result = angular_measure_triple_roots(
@@ -230,7 +228,7 @@ def test_triple_degree_eight_roots_match_dense_angular_oracle():
 
 
 def test_analytic_coefficients_preserve_near_tangent_root_pair():
-    geometry = triple_lens_geometry(1.1, 0.1, 0.01, abs(0.3 + 1.2j), np.angle(0.3 + 1.2j))
+    geometry = triple_lens_geometry(1.1, 0.1, 0.01, abs(0.85 + 1.2j), np.angle(0.85 + 1.2j))
     source = 0.43685353 + 0.67619414j - geometry.shifted
     result = angular_measure_triple_roots(
         1.5123912766442602,
@@ -251,7 +249,7 @@ def test_triple_degree_eight_root_gradient_matches_forward_and_reverse():
     source_cm = jnp.asarray(-0.1 + 0.2j)
 
     def measure(q3):
-        geometry = triple_lens_geometry(0.9, 0.3, q3, 0.4, 0.7)
+        geometry = triple_lens_geometry(0.9, 0.3, q3, abs(D13), np.angle(D13))
         result = angular_measure_triple_roots(
             0.8,
             0.0,

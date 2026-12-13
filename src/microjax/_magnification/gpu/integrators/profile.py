@@ -68,7 +68,7 @@ def mag_radial_profile_boundary(
     s: float,
     q: float,
     q3: Optional[float] = None,
-    r3: Optional[float] = None,
+    s3: Optional[float] = None,
     psi: Optional[float] = None,
     nlenses: int = 2,
     Nlimb: int = 500,
@@ -97,6 +97,7 @@ def mag_radial_profile_boundary(
     """Integrate an axisymmetric source behind a binary or triple lens.
 
     ``w_center`` is relative to the centre of mass of the first two lenses.
+    For a triple lens, measure ``s3`` and ``psi`` from lens 1.
     ``radial_intensity(x)`` gives brightness at distance ``x`` in source radii.
     Supply its positive integral over the unit disk as ``intensity_flux``.
     Magnification is the lensed flux divided by ``rho**2 * intensity_flux``.
@@ -148,27 +149,16 @@ def mag_radial_profile_boundary(
     if nlenses == 2:
         binary_lens = binary_geometry(s, q)
         a, e1, shifted = binary_lens.a, binary_lens.e1, binary_lens.shifted
-        lens_params = {"q": q, "s": s, "a": a, "e1": e1}
         lens_margin_parameters = None
         binary_margin_parameters = (shifted, a, e1) if jacobian_radial_margin else None
     elif nlenses == 3:
-        triple_params = {"q3": q3, "r3": r3, "psi": psi}
+        triple_params = {"q3": q3, "s3": s3, "psi": psi}
         missing = [name for name, value in triple_params.items() if value is None]
         if missing:
             raise ValueError("missing triple-lens parameters: " + ", ".join(missing))
-        geometry = triple_lens_geometry(s, q, q3, r3, psi)
+        geometry = triple_lens_geometry(s, q, **triple_params)
         a, e1, e2 = geometry.a, geometry.e1, geometry.e2
         shifted = geometry.shifted
-        lens_params = {
-            "s": s,
-            "q": q,
-            "q3": q3,
-            "r3": r3,
-            "psi": psi,
-            "a": a,
-            "e1": e1,
-            "e2": e2,
-        }
         binary_margin_parameters = None
         lens_margin_parameters = (
             (
@@ -188,7 +178,7 @@ def mag_radial_profile_boundary(
     if nlenses == 2:
         nested_limb_count = _binary_profile_limb_count(Nlimb, deep_topology_sampling)
         nested_image_limb, nested_mask_limb = calc_source_limb(
-            w_center, rho, nested_limb_count, nlenses=2, **lens_params
+            w_center, rho, nested_limb_count, nlenses=2, s=s, q=q
         )
         if _planetary_cartesian_chart:
             cartesian = cartesian_limb_dark_from_trace(
@@ -211,7 +201,7 @@ def mag_radial_profile_boundary(
             mask_limb = nested_mask_limb[:, ::2]
     else:
         image_limb, mask_limb = calc_source_limb(
-            w_center, rho, Nlimb, nlenses=nlenses, **lens_params
+            w_center, rho, Nlimb, nlenses=3, s=s, q=q, **triple_params
         )
     if nlenses == 2:
         origin_inside = (
@@ -232,10 +222,7 @@ def mag_radial_profile_boundary(
                 w_center_shifted,
                 rho,
                 shifted,
-                a=a,
-                e1=e1,
-                e2=e2,
-                r3_complex=geometry.r3_complex,
+                **geometry.midpoint_params,
             )
             <= 0.0
         )
@@ -251,11 +238,8 @@ def mag_radial_profile_boundary(
                 w_center_shifted=w_center_shifted,
                 origin_inside=origin_inside,
                 shifted=shifted,
-                a=a,
-                e1=e1,
-                e2=e2,
-                r3_complex=geometry.r3_complex,
                 lens_margin_parameters=lens_margin_parameters,
+                **geometry.midpoint_params,
             )
             topology = charted.topology
             interval_parameters = charted.interval_parameters
@@ -304,8 +288,6 @@ def mag_radial_profile_boundary(
     e1_grid = jnp.asarray(e1, dtype=real_dtype)
     if nlenses == 3:
         e2_grid = jnp.asarray(e2, dtype=real_dtype)
-        r3_grid = jnp.asarray(r3, dtype=real_dtype)
-        psi_grid = jnp.asarray(psi, dtype=real_dtype)
         r3_complex_grid = jnp.asarray(geometry.r3_complex, dtype=complex_dtype)
     w_center_shifted_grid = jnp.asarray(w_center_shifted, dtype=complex_dtype)
     angular_atol_grid = jnp.asarray(angular_atol, dtype=real_dtype)
@@ -386,8 +368,7 @@ def mag_radial_profile_boundary(
                     a=a_grid,
                     e1=e1_grid,
                     e2=e2_grid,
-                    r3=r3_grid,
-                    psi=psi_grid,
+                    r3_complex=r3_complex_grid,
                 )
             distance = jnp.nan_to_num(
                 distance,

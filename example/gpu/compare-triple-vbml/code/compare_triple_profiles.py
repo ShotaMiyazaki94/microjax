@@ -91,12 +91,18 @@ def source_trajectory(
     return np.asarray(real + 1j * imag, dtype=np.complex128)
 
 
+def lens_positions(s: float, q: float, s3: float, psi: float):
+    """Place the three lenses in the same frame as the source trajectory."""
+    z1 = -s * q / (1 + q)
+    return z1, z1 + s, z1 + s3 * np.exp(1j * psi)
+
+
 def configure_vbmicrolensing(
     *,
     s: float,
     q: float,
     q3: float,
-    r3: float,
+    s3: float,
     psi: float,
     u1: float,
     accuracy: float,
@@ -104,22 +110,8 @@ def configure_vbmicrolensing(
     """Configure VBMicrolensing in microJAX's public coordinate frame."""
 
     solver = VBMicrolensing.VBMicrolensing()
-    a = 0.5 * s
-    binary_com_shift = a * (1.0 - q) / (1.0 + q)
-    third_lens = r3 * np.exp(1j * psi)
-    solver.SetLensGeometry(
-        [
-            -a + binary_com_shift,
-            0.0,
-            1.0,
-            a + binary_com_shift,
-            0.0,
-            q,
-            third_lens.real + binary_com_shift,
-            third_lens.imag,
-            q3,
-        ]
-    )
+    z1, z2, z3 = lens_positions(s, q, s3, psi)
+    solver.SetLensGeometry([z1, 0.0, 1.0, z2, 0.0, q, z3.real, z3.imag, q3])
     solver.Tol = accuracy
     solver.RelTol = accuracy
     solver.a1 = u1
@@ -187,7 +179,7 @@ def evaluate_profile(
             s=params["s"],
             q=params["q"],
             q3=params["q3"],
-            r3=params["r3"],
+            s3=params["s3"],
             psi=params["psi"],
             u1=u1,
         )
@@ -203,7 +195,7 @@ def evaluate_profile(
         s=params["s"],
         q=params["q"],
         q3=params["q3"],
-        r3=params["r3"],
+        s3=params["s3"],
         psi=params["psi"],
         u1=u1,
         accuracy=args.accuracy,
@@ -298,7 +290,7 @@ def add_geometry_inset(axis, positions: np.ndarray, params: dict[str, float]) ->
         s=params["s"],
         q=params["q"],
         q3=params["q3"],
-        r3=params["r3"],
+        s3=params["s3"],
         psi=params["psi"],
     )
     inset = inset_axes(
@@ -323,10 +315,7 @@ def add_geometry_inset(axis, positions: np.ndarray, params: dict[str, float]) ->
     inset.add_collection(
         mpl.collections.PatchCollection(circles, match_original=True, alpha=0.5)
     )
-    a = 0.5 * params["s"]
-    shift = a * (1.0 - params["q"]) / (1.0 + params["q"])
-    third = params["r3"] * np.exp(1j * params["psi"])
-    lenses = np.asarray([-a + shift, a + shift, third + shift])
+    lenses = np.asarray(lens_positions(params["s"], params["q"], params["s3"], params["psi"]))
     inset.plot(lenses.real, lenses.imag, "x", color="black", ms=4)
     inset.set(xlabel=r"$\mathrm{Re}(w)$", ylabel=r"$\mathrm{Im}(w)$")
     inset.set_aspect("equal", adjustable="box")
@@ -436,7 +425,7 @@ def write_maximum_residual_diagnostic(
         s=params["s"],
         q=params["q"],
         q3=params["q3"],
-        r3=params["r3"],
+        s3=params["s3"],
         psi=params["psi"],
         n_limb=min(args.n_limb, args.diagnostic_n_limb),
         time_value=float(times[index]),
@@ -462,7 +451,7 @@ def main() -> None:
 
     t0, t_e, u0 = 0.0, 10.0, 0.1
     q, s, alpha, rho = 0.1, 1.1, np.deg2rad(50.0), 0.01
-    q3, third_lens = 0.01, 0.3 + 1.2j
+    q3, d13 = 0.01, 0.85 + 1.2j  # from lens 1 to lens 3
     params = {
         "t0": t0,
         "tE": t_e,
@@ -472,8 +461,8 @@ def main() -> None:
         "s": s,
         "q": q,
         "q3": q3,
-        "r3": abs(third_lens),
-        "psi": np.angle(third_lens),
+        "s3": abs(d13),
+        "psi": np.angle(d13),
     }
     times = np.linspace(t0 - 0.5 * t_e, t0 + t_e, args.points)
     positions = source_trajectory(times, t0=t0, t_e=t_e, u0=u0, alpha=alpha)

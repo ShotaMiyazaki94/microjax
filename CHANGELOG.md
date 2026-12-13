@@ -9,8 +9,23 @@ This release introduces a new API for binary- and triple-lens modeling.
   to choose `backend="cpu"` or `backend="gpu"` once; CPU is the default.
 - For event modeling, `make_binary_lightcurve` and `make_triple_lightcurve`
   return `lightcurve(parameters, times, u1=...)`. Binary parameters are
-  `[t0, tE, u0, q, s, alpha, rho]`. Triples append `[q3, r3, psi]`.
+  `[t0, tE, u0, q, s, alpha, rho]`. Triples append `[q3, s3, psi]`.
   These fixed-length arrays support JIT compilation and forward Jacobians.
+- Triple lenses now measure both separations from lens 1, as in
+  VBMicrolensing's `TripleLightCurve`. The source origin remains the centre
+  of mass of lenses 1 and 2. **Convert saved midpoint parameters before use.**
+  Both arrays have ten entries, so the old convention cannot be detected
+  from the length. For each old fit or posterior draw, replace the last two
+  entries together and recompute any parameter derivatives.
+
+  ```python
+  d13 = s / 2 + r3 * np.exp(1j * psi_old)
+  s3, psi = np.abs(d13), np.angle(d13)
+  ```
+
+  The low-level lens mapping and multipole expansion take the complex
+  midpoint coordinate `r3_complex`. Obtain their keyword arguments from
+  `triple_lens_geometry(s, q, q3, s3, psi).midpoint_params`.
 - Moving binary lenses use `make_linear_binary_lightcurve`,
   `make_circular_binary_lightcurve` or `make_keplerian_binary_lightcurve`.
   All four binary curves accept `parallax` and `xallarap` offsets. For a
