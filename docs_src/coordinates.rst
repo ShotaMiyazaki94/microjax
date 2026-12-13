@@ -100,7 +100,7 @@ each :math:`w(t)` with its own projected separation :math:`s(t)`.
 
 When constructing :doc:`trajectories by hand <api/trajectory>`, pass
 ``alpha0=0`` to the orbital function to get :math:`\theta_L(t)`.
-Its ``alpha0`` specifies the initial **lens axis**. The event parameter
+Its ``alpha0`` specifies the initial **lens axis**. The trajectory angle
 ``alpha`` specifies the **source direction** relative to that axis.
 
 .. _vbm-coordinates:
@@ -108,12 +108,12 @@ Its ``alpha0`` specifies the initial **lens axis**. The event parameter
 Comparing with VBMicrolensing
 -----------------------------
 
-**For a known source position**, use
+**Given a source position** :math:`w`, use
 ``VBM.BinaryMag2(s, q, w.real, w.imag, rho)``.
 The VBM `binary lens coordinates`_ and the microJAX lens frame agree.
 
-**For an event**, keep :math:`u_0` and add :math:`\pi` to the microJAX
-angle when calling ``VBM.BinaryLightCurve``. Its `trajectory equations`_
+**Given light-curve parameters**, keep :math:`u_0` and add :math:`\pi` to
+the microJAX angle when calling ``VBM.BinaryLightCurve``. Its `trajectory equations`_
 give :math:`y_1+i y_2=-(\tau+i u_0)e^{i\alpha_{\rm VBM}}`.
 The extra half turn cancels that minus sign.
 
@@ -142,16 +142,16 @@ produce the same magnification.
    from microjax.trajectory import source_trajectory
 
    VBM = VBMicrolensing.VBMicrolensing()
-   # microJAX event order
-   t0, tE, u0, q, s, alpha, rho = 8400., 20., 0.4, 1/3, 1.2, np.pi/6, 0.01
+   t0, tE, u0 = 8400.0, 20.0, 0.4
+   q, s, alpha, rho = 1/3, 1.2, np.pi/6, 0.01
    times = t0 + tE * np.array([-0.5, 0., 0.5])
    w = source_trajectory(times, t0, tE, u0, alpha)
 
-   alpha_vb = (alpha + np.pi) % (2 * np.pi)
-   vb = [np.log(s), np.log(q), u0, alpha_vb, np.log(rho), np.log(tE), t0]
-   A, y1, y2 = VBM.BinaryLightCurve(vb, times.tolist())
-   w_vb = np.asarray(y1) + 1j * np.asarray(y2)
-   np.testing.assert_allclose(w_vb, w, rtol=0, atol=1e-12)
+   alpha_vbm = (alpha + np.pi) % (2 * np.pi)
+   vbm_params = [np.log(s), np.log(q), u0, alpha_vbm, np.log(rho), np.log(tE), t0]
+   _, y1, y2 = VBM.BinaryLightCurve(vbm_params, times.tolist())
+   w_vbm = np.asarray(y1) + 1j * np.asarray(y2)
+   np.testing.assert_allclose(w_vbm, w, rtol=0, atol=1e-12)
 
 VBM uses natural logarithms for four entries and a different parameter
 order. This example uses the standard centre-of-mass trajectory.
@@ -222,9 +222,9 @@ back to polar coordinates. The VBM angle in the diagram is
 
    q3 = 0.02
    d3 = 0.3 + 0.6j
-   triple = [t0, tE, u0, q, s, alpha, rho, q3, abs(d3), np.angle(d3)]
+   parameters = [t0, tE, u0, q, s, alpha, rho, q3, abs(d3), np.angle(d3)]
    d13 = s / 2 + d3
-   vb_triple = vb + [np.log(abs(d13)), np.log(q3), np.angle(d13)]
+   vbm_triple_params = vbm_params + [np.log(abs(d13)), np.log(q3), np.angle(d13)]
 
 See the :ref:`triple-lens example <triple-example>` for a full light
 curve and its derivatives.

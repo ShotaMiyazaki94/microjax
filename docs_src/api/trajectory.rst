@@ -12,10 +12,9 @@ and the :ref:`conversion to VBMicrolensing <vbm-coordinates>`.
 A moving binary with parallax and xallarap
 ------------------------------------------
 
-Choose a :doc:`binary light curve <magnification>` for the lens orbit.
-Here the first seven parameters describe the event at the reference
-epoch. The last five specify a Keplerian orbit. All times are in days
-relative to JD 2450000.
+For a Keplerian lens, append five orbital parameters to the seven
+:doc:`binary parameters <magnification>`. The separation and lens
+orientation refer to ``tref``. Times are in days relative to JD 2450000.
 
 .. code-block:: python
 
@@ -28,28 +27,31 @@ relative to JD 2450000.
 
    tref = 8400.0
    times = tref + jnp.linspace(-45.0, 45.0, 181)
-   event = jnp.array([
+   parameters = jnp.array([
        8400.0, 45.0, 0.1, 0.15, 1.15, 0.2, 0.005,  # t0, tE, u0, q, s, alpha, rho
        0.01, 0.02, 0.01, 0.25, 0.9,                 # w1, w2, w3, szs, ar
    ])
-   curve = mj.make_keplerian_binary_lightcurve(return_info=True)
+   lightcurve = mj.make_keplerian_binary_lightcurve(return_info=True)
    projector = tr.set_parallax_ephem(tref, RA=270.0, Dec=-30.0)
 
    @jax.jit
-   def model(event, times, piEN, piEE, xi):
-       par = tr.parallax_offsets(times, piEN, piEE, projector)
-       xal = tr.xallarap_offsets(
+   def model(parameters, times, piEN, piEE, xi):
+       parallax = tr.parallax_offsets(times, piEN, piEE, projector)
+       xallarap = tr.xallarap_offsets(
            times, xi=xi, period=65.0, tref=tref, inclination=0.4, phase=1.1,
        )
-       return curve(event, times, tref=tref, u1=0.5, parallax=par, xallarap=xal)
+       return lightcurve(
+           parameters, times, tref=tref, u1=0.5,
+           parallax=parallax, xallarap=xallarap,
+       )
 
-   result = model(event, times, 0.11, -0.05, 0.023)
+   result = model(parameters, times, piEN=0.11, piEE=-0.05, xi=0.023)
    A = result.magnification
    flagged_times = times[result.status != 0]
 
 Build the projector once per event. Keeping the offsets inside ``model``
 lets JAX differentiate the magnification with respect to the parallax
-components and source orbit. Omit either keyword from ``curve`` to leave
+components and source orbit. Omit either keyword from ``lightcurve`` to leave
 out that motion. The same two keywords work for a static, linear or
 circular binary.
 
@@ -77,9 +79,11 @@ relative to that axis.
 
 .. code-block:: python
 
-   t0, tE, u0, q, s0, alpha, rho, *orbit = event
-   s, theta, sz = tr.keplerian_orbital_motion(times, s0, 0.0, *orbit, tref=tref)
-   w = tr.source_trajectory(times, t0, tE, u0, alpha, lens_angle=theta)
+   t0, tE, u0, q, s0, alpha, rho, *orbit_params = parameters
+   s, lens_angle, sz = tr.keplerian_orbital_motion(
+       times, s0, 0.0, *orbit_params, tref=tref,
+   )
+   w = tr.source_trajectory(times, t0, tE, u0, alpha, lens_angle=lens_angle)
    A_lens_only = mj.mag_binary(w, rho, s=s, q=q, u1=0.5)
 
 This last calculation includes only lens motion. The line-of-sight
@@ -142,18 +146,24 @@ ratio sets the weight of each light curve in the observed passband.
 
 .. code-block:: python
 
-   first, second = tr.xallarap_offsets(
+   primary_offset, secondary_offset = tr.xallarap_offsets(
        times, xi=0.023, period=65.0, tref=tref, inclination=0.4,
        phase=1.1, q_source=0.6,
    )
-   par = tr.parallax_offsets(times, 0.11, -0.05, projector)
-   primary = curve(event, times, tref=tref, u1=0.5, parallax=par, xallarap=first)
-   event2 = event.at[6].set(0.003)  # radius of the secondary
-   companion = curve(event2, times, tref=tref, u1=0.6, parallax=par, xallarap=second)
+   parallax = tr.parallax_offsets(times, 0.11, -0.05, projector)
+   secondary_params = parameters.at[6].set(0.003)  # rho of the secondary
+   primary = lightcurve(
+       parameters, times, tref=tref, u1=0.5,
+       parallax=parallax, xallarap=primary_offset,
+   )
+   secondary = lightcurve(
+       secondary_params, times, tref=tref, u1=0.6,
+       parallax=parallax, xallarap=secondary_offset,
+   )
    flux_ratio = 0.2  # unlensed F2 / F1
-   A1, A2 = primary.magnification, companion.magnification
+   A1, A2 = primary.magnification, secondary.magnification
    A_total = (A1 + flux_ratio * A2) / (1 + flux_ratio)
-   flagged_times = times[(primary.status | companion.status) != 0]
+   flagged_times = times[(primary.status | secondary.status) != 0]
 
 Annual parallax
 ---------------

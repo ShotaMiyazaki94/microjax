@@ -131,12 +131,11 @@ def _binary_lightcurve(orbit, n_parameters, backend, config, return_info):
         """
         if len(parameters) != n_parameters:
             raise ValueError(f"Expected {n_parameters} binary parameters, got {len(parameters)}")
-        t0, tE, u0, q, s, alpha, rho, *rates = parameters
+        t0, tE, u0, q, s, alpha, rho, *orbit_params = parameters
         lens_angle = 0.0
         if orbit is not None:
-            # Measure the lens rotation from its direction at tref. The
-            # source angle relative to the moving axis is alpha - lens_angle.
-            s, lens_angle, *_ = orbit(times, s, 0.0, *rates, tref=t0 if tref is None else tref)
+            # Set the lens axis to zero at tref so lens_angle is its rotation since then.
+            s, lens_angle, *_ = orbit(times, s, 0.0, *orbit_params, tref=t0 if tref is None else tref)
         w = source_trajectory(
             times, t0, tE, u0, alpha, parallax=parallax, xallarap=xallarap, lens_angle=lens_angle
         )

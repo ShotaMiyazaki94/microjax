@@ -7,12 +7,14 @@ The default is ``backend="cpu"``. See :doc:`../usage` for a binary event,
 :doc:`../coordinates` for the VBMicrolensing conventions and
 :doc:`../finite_source_cpu` for the image integration.
 
-Event light curves
-------------------
+.. _event-light-curves:
 
-Start with the same seven parameters for every binary lens,
-``[t0, tE, u0, q, s, alpha, rho]``. Choose a model for the lens and
-append its orbital parameters in the order shown.
+Light curves from parameters
+----------------------------
+
+Each function below creates a ``lightcurve(parameters, times, u1=0.0)``.
+For every binary lens, ``parameters`` starts with ``[t0, tE, u0, q, s, alpha, rho]``.
+For a moving lens, append the orbital parameters in the order shown.
 
 .. list-table::
    :header-rows: 1
@@ -44,7 +46,7 @@ and source orbital motion (xallarap).
    :header-rows: 1
    :widths: 22 78
 
-   * - Event parameter
+   * - Track parameter
      - Meaning
    * - ``t0``
      - Closest approach of the unperturbed track to the centre of mass of lenses 1 and 2.
@@ -57,7 +59,7 @@ and source orbital motion (xallarap).
 
 Pass the linear limb-darkening coefficient ``u1`` separately. In the
 :doc:`Jacobian <../autodiff>`, each row corresponds to one observation
-and the columns follow the event parameter order above.
+and the columns follow the order of ``parameters``.
 
 .. autofunction:: microjax.make_binary_lightcurve
 

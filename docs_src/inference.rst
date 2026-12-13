@@ -111,7 +111,7 @@ of 3% of its injected flux. The fit keeps these error bars fixed.
 Marginalizing the fluxes
 ------------------------
 
-At each trial event :math:`\theta`, form a matrix :math:`M` with columns
+For each trial parameter vector :math:`\theta`, form a matrix :math:`M` with columns
 :math:`A(t;\theta)` and 1. The flux model is linear in
 :math:`\beta=(F_s,F_b)^\mathsf{T}`. With measurement covariance
 :math:`V=\mathrm{diag}(\sigma^2)` and prior covariance
@@ -133,7 +133,7 @@ lines of the NumPyro model add the marginal log likelihood.
    :end-at: numpyro.factor("flux", -nll)
    :dedent: 4
 
-For each saved event sample, the script draws both fluxes jointly
+For each posterior sample of :math:`\theta`, the script draws both fluxes jointly
 from their conditional Gaussian posterior. Its precision is
 :math:`B=\Lambda^{-1}+M^\mathsf{T}V^{-1}M` and its mean is
 :math:`B^{-1}M^\mathsf{T}V^{-1}f`. Both figures use the resulting

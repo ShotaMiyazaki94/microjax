@@ -43,8 +43,8 @@ the second through unchanged in one model evaluation.
 
 .. code-block:: python
 
-   def with_value(p, times):
-       A = lightcurve(p, times, u1=0.5)
+   def with_value(parameters, times):
+       A = lightcurve(parameters, times, u1=0.5)
        return A, A
 
    value_and_jacobian = jax.jit(jax.jacfwd(with_value, has_aux=True))

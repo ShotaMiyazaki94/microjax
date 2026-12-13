@@ -29,8 +29,9 @@ def linear_orbital_motion(
     """Advance the projected separation and lens-axis angle at constant rates.
 
     For ``dt = t - tref``, return ``(s0 + ds_dt * dt, alpha0 + dalpha_dt * dt)``
-    with each result shaped like ``t``. Use Einstein radii and radians per
-    unit of time, respectively.
+    with each result shaped like ``t``. The rates are in Einstein radii and
+    radians per unit time. The lens rotation rate ``dalpha_dt`` corresponds
+    to ``dtheta_dt`` in :func:`~microjax.make_linear_binary_lightcurve`.
     """
     dt = jnp.asarray(t) - tref
     return s0 + ds_dt * dt, alpha0 + dalpha_dt * dt
@@ -65,9 +66,10 @@ def circular_orbital_motion(
 ) -> tuple[Array, Array, Array]:
     """Project a circular binary orbit specified by three instantaneous rates.
 
-    At ``tref``, the separation on the sky is ``s0`` and the lens axis is at
-    angle ``alpha0``. Specify ``w1 = (ds/dt)/s0``, ``w2 = d(alpha)/dt`` and
-    ``w3 = (ds_z/dt)/s0`` at that epoch per time unit of ``t``.
+    At ``tref``, the projected separation is ``s0`` and the lens axis is at
+    angle ``alpha0``. Specify ``w1 = (ds/dt)/s0``, ``w2 = d(theta_L)/dt`` and
+    ``w3 = (ds_z/dt)/s0`` at that epoch per time unit of ``t``. Positive
+    ``w2`` rotates the lens axis counterclockwise.
 
     A circular orbit requires perpendicular position and velocity vectors,
     so ``s_z(tref) / s0 = -w1 / w3``. When ``w1 = w3 = 0``, assume a face-on
