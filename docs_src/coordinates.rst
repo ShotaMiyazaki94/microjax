@@ -1,25 +1,30 @@
 Lens and trajectory coordinates
 ===============================
 
-The positive :math:`x` axis runs from lens 1 to lens 2. The origin :math:`O`
-is their centre of mass. Face the direction of source motion (the maroon
-arrow). For :math:`u_0>0`, the source passes to the left of :math:`O`.
-For a fit made with VBMicrolensing, see :ref:`the angle conversion <vbm-coordinates>`.
+The origin :math:`O` is the centre of mass of lenses 1 and 2. In the
+lens frame, the positive :math:`x` axis points from lens 1 to lens 2.
+The trajectory angle :math:`\alpha` increases counterclockwise from
+this axis.
+For a rectilinear trajectory with :math:`\alpha=0`, the source moves
+in the positive :math:`x` direction at :math:`y=u_0`.
+
+For VBMicrolensing fits, see :ref:`the angle conversion <vbm-coordinates>`.
 
 .. figure:: _static/coordinates_binary.svg
    :width: 100%
    :alt: The source moves up and to the right at 30 degrees. The perpendicular from the origin O to the track points along positive beta.
 
-   The maroon circle marks the source at closest approach to :math:`O`.
-   With :math:`s=1.2` and :math:`q=1/3`, the two lenses lie at :math:`-0.3`
-   and :math:`+0.9`.
+   The maroon arrow indicates the direction of source motion
+   (:math:`\alpha=30^\circ`). The circle marks the source at closest
+   approach (:math:`u_0=0.4`). For :math:`s=1.2` and :math:`q=1/3`,
+   the lenses lie at :math:`-0.3` and :math:`+0.9`.
 
 The lens frame
 --------------
 
-Measure angular distances in units of the Einstein radius of the
-**total lens mass**. The real axis points right and the imaginary axis
-points up. Their orientation on the sky follows the binary.
+Angular distances are in units of the Einstein radius for the total
+lens mass. The real axis points right and the imaginary axis points
+up. The frame rotates with the binary.
 
 The separation :math:`s` and mass ratio :math:`q=m_2/m_1` fix the
 positions of the two lenses.
@@ -29,89 +34,95 @@ positions of the two lenses.
    z_1=-\frac{q\,s}{1+q},\qquad
    z_2=\frac{s}{1+q}.
 
-Use :math:`w=x+iy` measured from :math:`O` for ``mag_binary``,
-``mag_triple`` and ``mag_point_source``. The critical curves and caustics
-returned by ``critical_and_caustic_curves`` use the same origin. You can
-plot the trajectory and the caustics together without a shift.
+The functions ``mag_binary``, ``mag_triple`` and ``mag_point_source`` take
+the source position :math:`w=x+iy` relative to :math:`O`.
+The critical curves and caustics returned by
+``critical_and_caustic_curves`` use the same origin.
 
 For the internal coordinates of ``lens_eq``, see :ref:`midpoint-frame`.
 
 The source track
 ----------------
 
-In the dashed coordinate frame above, :math:`+\tau` points along the
-unperturbed motion. Turn left by :math:`90^\circ` to get :math:`+\beta`.
-For a source moving right, a positive impact parameter :math:`u_0`
-puts the track above the binary. A negative value puts it below.
-
-Measure :math:`\alpha` counterclockwise from the positive binary axis
-to :math:`+\tau`. Pass angles in **radians**. For a static binary and
-straight track,
+In the figure, :math:`+\tau` points along the unperturbed source
+motion and :math:`+\beta` is :math:`90^\circ` counterclockwise from
+:math:`+\tau`. The signed impact parameter :math:`u_0` is the
+:math:`\beta` coordinate at closest approach. For a static binary
+and rectilinear source motion,
 
 .. math::
 
    \tau=\frac{t-t_0}{t_E},\qquad \beta=u_0,\qquad
    w(t)=(\tau+i\beta)e^{i\alpha}.
 
-At :math:`t_0` the source is at
+The code takes ``alpha`` in radians. At :math:`t_0` the source is at
 :math:`w(t_0)=u_0(-\sin\alpha+i\cos\alpha)`.
 In the figure, :math:`u_0=0.4` and :math:`\alpha=30^\circ` give
-:math:`w(t_0)\simeq-0.20+0.346i`. After one Einstein time the source
-has moved one unit along :math:`+\tau`.
+:math:`w(t_0)\simeq-0.20+0.346i`.
 
 .. _rotating-lens-coordinates:
+.. _when-the-lens-turns:
 
-When the lens turns
+Rotating lens frame
 -------------------
 
-Choose the binary axis at ``tref`` as the fixed reference direction.
+The fixed sky frame and the rotating lens frame coincide at ``tref``.
 Let :math:`\theta_L(t)` be the counterclockwise rotation of the binary
-since that epoch. To express the same source in the instantaneous lens
-frame, rotate its coordinates clockwise by that angle,
-:math:`w=w_{\rm ref}\,e^{-i\theta_L(t)}`.
+axis since that epoch.
+
+* In the fixed frame, :math:`w_{\rm ref}(t)` is the source position
+  at time :math:`t` relative to the binary axis at ``tref``.
+  The :ref:`geometry method <light-curve-geometry>` returns these
+  positions in ``geom.source`` for all input times.
+* In the instantaneous lens frame, the binary axis is the real axis
+  at each epoch. The magnification calculation uses
+  :math:`w(t)=w_{\rm ref}(t)\,e^{-i\theta_L(t)}` and the projected
+  separation :math:`s(t)`.
 
 .. figure:: _static/coordinates_rotation.svg
    :width: 100%
    :alt: The reference frame shows the track and lens axis both tilted by 30 degrees. Rotating the view clockwise by 30 degrees puts both directions parallel to the horizontal axis.
 
-   Two views of one epoch. The maroon arrow shows the original direction
-   of travel. Here the lens has turned through :math:`30^\circ`, so the
-   angle between that direction and the lens axis is zero.
+   The two panels show the reference frame and the lens frame at the
+   same epoch. For :math:`\alpha=\theta_L=30^\circ`, the unperturbed
+   source motion (maroon arrow) is parallel to the lens axis.
 
-Annual parallax and xallarap each supply an offset along and across
-the track. Add these offsets before rotating into the lens frame.
+Annual parallax and xallarap add displacements along and perpendicular
+to the unperturbed trajectory. The source coordinates in the two
+frames are
 
 .. math::
 
    \begin{aligned}
    \tau &= (t-t_0)/t_E + \Delta\tau_{\rm par} + \Delta\tau_{\rm xal},\\
    \beta &= u_0 + \Delta\beta_{\rm par} + \Delta\beta_{\rm xal},\\
+   w_{\rm ref}(t) &= (\tau+i\beta)\,e^{i\alpha},\\
    w(t) &= (\tau+i\beta)\,e^{i[\alpha-\theta_L(t)]}.
    \end{aligned}
 
-Here :math:`t_0` and :math:`u_0` still describe the straight reference
-track. The perturbed trajectory can reach its closest approach at a
-different time. The :doc:`binary light curves <api/magnification>` pair
-each :math:`w(t)` with its own projected separation :math:`s(t)`.
+Here :math:`t_0` and :math:`u_0` refer to the unperturbed trajectory.
+The time of closest approach can shift when parallax or xallarap is
+included. The :ref:`binary example <binary-motion-example>` shows the
+trajectories and caustics in the fixed frame.
 
-When constructing :doc:`trajectories by hand <api/trajectory>`, pass
-``alpha0=0`` to the orbital function to get :math:`\theta_L(t)`.
-Its ``alpha0`` specifies the initial **lens axis**. The trajectory angle
-``alpha`` specifies the **source direction** relative to that axis.
+In the :doc:`trajectory functions <api/trajectory>`, ``alpha0`` specifies
+the initial orientation of the lens axis and ``alpha`` specifies the
+direction of source motion relative to that axis. Set ``alpha0=0`` in
+the orbital function to obtain :math:`\theta_L(t)`.
 
 .. _vbm-coordinates:
 
 Comparing with VBMicrolensing
 -----------------------------
 
-**Given a source position** :math:`w`, use
+For a source position :math:`w`, use
 ``VBM.BinaryMag2(s, q, w.real, w.imag, rho)``.
 The VBM `binary lens coordinates`_ and the microJAX lens frame agree.
 
-**Given light-curve parameters**, keep :math:`u_0` and add :math:`\pi` to
-the microJAX angle when calling ``VBM.BinaryLightCurve``. Its `trajectory equations`_
+For ``VBM.BinaryLightCurve``, keep :math:`u_0` and add :math:`\pi` to
+the microJAX angle. The VBM `trajectory equations`_
 give :math:`y_1+i y_2=-(\tau+i u_0)e^{i\alpha_{\rm VBM}}`.
-The extra half turn cancels that minus sign.
+The corresponding angle conversion is
 
 .. math::
 
@@ -121,13 +132,16 @@ The extra half turn cancels that minus sign.
    :width: 100%
    :alt: At positive impact parameter and zero angle microJAX moves right above the binary. VBM moves left below it at zero angle and matches microJAX at pi.
 
-   All three panels use the same positive :math:`u_0`. The first and
-   last give the same position at every time. The middle panel shows
-   what happens if the numerical angle is copied unchanged.
+   All three panels use the same positive :math:`u_0`. The trajectories
+   for :math:`\alpha_{\rm microJAX}=0` (left) and
+   :math:`\alpha_{\rm VBM}=\pi` (right) coincide. For
+   :math:`\alpha_{\rm VBM}=0` (middle), both coordinates have the
+   opposite signs.
 
-A quick check is to compare both coordinates at several epochs.
-A binary lens is symmetric across its axis, so a reflected track can
-produce the same magnification.
+For a static binary, changing :math:`(u_0,\alpha)` to
+:math:`(-u_0,-\alpha)` reflects the rectilinear trajectory across
+the binary axis and leaves the magnification unchanged. The following
+example therefore compares both source coordinates at three epochs.
 
 .. code-block:: python
 
@@ -160,8 +174,9 @@ Orbital rates and parallax
 
 For ``BinaryLightCurveOrbital`` and ``BinaryLightCurveKepler``,
 apply the same angle conversion at the reference epoch. The microJAX
-rate ``w2`` turns the lens axis. The corresponding `VBM rate`_ turns the
-track in the lens frame, so it has the opposite sign.
+rate ``w2`` describes the rotation of the binary axis in the fixed
+frame. The `VBM rate`_ :math:`\gamma_2` describes the rotation of the
+source trajectory in the lens frame, so :math:`\gamma_2=-w_2`.
 
 .. list-table::
    :header-rows: 1
@@ -183,7 +198,7 @@ For a first comparison, set ``tref = t0_par = t0`` and both parallax
 components to zero. Check the positions and separations. When adding
 parallax, match the sky coordinates, time convention and ephemeris.
 
-Three implementation details matter for close numerical comparisons.
+The following implementation details depend on the VBM version.
 
 * **Reference epoch.** `VBM 5.3.5`_ evolves the orbit from ``t0_par``.
   The `VBM 5.7 implementation`_ uses ``t0``.
@@ -199,10 +214,11 @@ Three implementation details matter for close numerical comparisons.
 Locating a third lens
 ---------------------
 
-Measure both separations from **lens 1**. The distance to lens 2 is
-:math:`s`, and the distance to lens 3 is :math:`s_3`. Measure :math:`\psi`
+The separations :math:`s` and :math:`s_3` are measured from lens 1
+to lenses 2 and 3, respectively. The angle :math:`\psi` is measured
 counterclockwise from the positive :math:`x` axis towards lens 3.
-The source track still uses the centre of mass of lenses 1 and 2.
+The origin for the source trajectory is the centre of mass of lenses
+1 and 2.
 
 .. math::
 
@@ -212,8 +228,8 @@ The source track still uses the centre of mass of lenses 1 and 2.
    :width: 100%
    :alt: The two separations s and s3 start at lens 1. The angle psi opens from the horizontal binary axis toward lens 3. The source origin O lies between lenses 1 and 2.
 
-   Lens 1 is at :math:`-0.3`. Moving :math:`0.9` to the right and
-   :math:`0.6` up from there puts lens 3 at :math:`0.6+0.6i`.
+   For :math:`z_1=-0.3` and :math:`z_3-z_1=0.9+0.6i`, the position of
+   lens 3 is :math:`z_3=0.6+0.6i`.
 
 microJAX and `VBM TripleLightCurve`_ use the same geometry. microJAX
 appends :math:`(q_3,s_3,\psi)` with :math:`q_3=m_3/m_1`, while VBM

@@ -14,14 +14,15 @@ operations inside the model.
 CPU and GPU
 -----------
 
-``mj.binary_lightcurve`` uses the CPU algorithm. To configure a
-different algorithm, call its ``make_`` function once. JAX chooses
-the device separately.
+The ``backend`` argument selects the
+:ref:`integration algorithm <cpu-gpu-rules>`. JAX selects the
+device independently.
 
-On a GPU machine, use ``JAX_PLATFORMS=cpu python example/cpu/lightcurve.py``
-to restrict JAX to the CPU. For GPU evaluation, install
-:doc:`GPU-enabled JAX <getting_started>` and use ``backend="gpu"``.
-If memory is tight, reduce the number of sources processed together.
+* ``mj.binary_lightcurve`` uses the CPU algorithm. To run the example
+  on the CPU even when a GPU is available, use
+  ``JAX_PLATFORMS=cpu python example/cpu/lightcurve.py``.
+* For the GPU algorithm, install :doc:`GPU-enabled JAX <getting_started>`
+  and create the light-curve function with ``backend="gpu"``.
 
 .. code-block:: python
 
@@ -30,18 +31,20 @@ If memory is tight, reduce the number of sources processed together.
        config=mj.BinaryMagConfig(source_tile_size=256),
    )
 
-See :ref:`GPU configuration <gpu-configuration>` for the distinction
-between batch size and integration resolution.
+Here ``source_tile_size=256`` reduces the binary-lens batch size from
+512 to 256 source positions to limit memory use. The
+:ref:`limb sampling and quadrature orders <gpu-configuration>` are unchanged.
 
 .. _precision-and-compilation:
 
 Compiling and timing a model
 ----------------------------
 
-For repeated fits, compile the model once. This example uses
-``parameters`` and ``times`` from :doc:`usage`. Keeping ``u1`` fixed inside
-the function works with either backend. The GPU requires a static
-limb-darkening coefficient.
+The timing example uses the CPU algorithm and the 500 epochs in the
+:ref:`static binary example <setting-up-the-event>`. For the GPU,
+replace ``mj.binary_lightcurve`` with ``gpu_lightcurve`` in ``model``.
+The GPU algorithm requires a fixed limb-darkening coefficient
+at compilation.
 
 .. code-block:: python
 
@@ -51,12 +54,11 @@ limb-darkening coefficient.
 
    A = model(parameters, times)
 
-The first call includes compilation. Changing parameter values reuses
-the compiled function. Changing array shapes or dtypes can trigger
-recompilation, so keep the number of times per batch fixed when possible.
-
-JAX may return before the device finishes. To time one evaluation,
-wait for both the initial and timed calls to finish.
+The first call includes compilation. The same compiled function can
+be used throughout a fit if the input shapes and dtypes remain fixed.
+JAX dispatches work asynchronously. Calling ``block_until_ready()``
+before and after the timed evaluation excludes compilation and
+measures the full evaluation time.
 
 .. code-block:: python
 

@@ -5,21 +5,25 @@ microJAX computes microlensing light curves and their parameter derivatives
 for binary and triple lenses. It supports finite sources with linear limb
 darkening on CPU and GPU.
 
-:doc:`Install microJAX <getting_started>` and
-:doc:`calculate a binary light curve <usage>` like the one below.
+The :doc:`binary-lens example <usage>` below uses the
+:doc:`development version <getting_started>` of microJAX.
 
 .. figure:: _static/binary_lightcurve.png
    :alt: Binary light curve and source trajectory. Two dots identify the peak and the source position at that time.
    :width: 100%
    :target: usage.html
 
-   The source passes close to a caustic just before the peak.
-   :doc:`Differentiate the light curve <autodiff>` to see how the
-   feature depends on the source radius.
+   Light curve and source trajectory for a binary lens with
+   :math:`q=10^{-3}` and :math:`s=1`. The source passes outside the
+   caustic. The dots mark the peak of the light curve and the source
+   position at the same epoch.
 
-For a fit to simulated photometry, see :doc:`inference`.
-For the calculation behind each point, see
-:doc:`how the CPU integrates the images <finite_source_cpu>`.
+* See :doc:`coordinates` for the sign of :math:`u_0`, the definition
+  of :math:`\alpha` and the :ref:`conversion to VBMicrolensing <vbm-coordinates>`.
+* The :doc:`Jacobian <autodiff>` and :doc:`HMC <inference>` examples
+  use the same binary event.
+* The :doc:`finite-source algorithm <finite_source_cpu>` and
+  :doc:`benchmarks <benchmarks>` describe the CPU integration and its accuracy.
 
 .. toctree::
    :hidden:

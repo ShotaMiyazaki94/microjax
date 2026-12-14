@@ -1,33 +1,40 @@
 Finite-source implementation details
 ====================================
 
-The :doc:`finite-source algorithm <finite_source_cpu>` follows a
-binary lens at two epochs. This page gives the tests, equations and
-quadrature weights behind that example. Unless otherwise indicated,
-the files are in ``src/microjax/_magnification/cpu/``.
+This section describes the numerical tests and quadrature rules
+used in the :doc:`binary-lens example <finite_source_cpu>`.
+Unless otherwise indicated, the files are in
+``src/microjax/_magnification/cpu/``.
 
 .. _cpu-multipole-test:
+.. _which-epochs-need-integration:
 
-Which epochs need integration?
--------------------------------
+Selection of epochs for numerical integration
+---------------------------------------------
 
 :func:`~microjax.binary_lightcurve` calls
 :func:`~microjax.trajectory.source_trajectory` to compute the source
-centres. For a moving binary the solver receives both the position
-in the :doc:`rotating frame <coordinates>` and the separation
-:math:`s(t)` at each epoch.
+position :math:`w_c(t)`. For a moving binary, each epoch has its own
+position in the :ref:`rotating lens frame <rotating-lens-coordinates>`
+and projected separation :math:`s(t)`.
 
-The CPU tests the multipole approximation for the whole array.
-A pair of images can appear near the limb while the correction at
-the centre stays small. The tests in ``_magnification/selection.py``
-look for nearby cusps and for rejected roots close to becoming physical.
-For a low-mass binary companion they also check the distance to the
-planetary caustic.
+The CPU evaluates the multipole approximation for all epochs in one
+batch. It performs image-plane integration at each epoch that fails
+any of the following checks.
 
-Let :math:`a_i` be the signed point-source magnification of image
-:math:`i` and :math:`\delta_{2,i}` and :math:`\delta_{4,i}` its
-quadrupole and hexadecapole corrections. The additional test in
-``lightcurve.py`` sums their magnitudes over the physical images,
+* ``_magnification/selection.py`` checks for nearby cusps and for
+  nonphysical roots that could become physical within the source
+  disk. For a binary with :math:`q<0.01`, it also checks the distance
+  to the planetary caustic.
+* For a triple lens, ``lightcurve.py`` requires an even number of
+  physical images at the source centre, with a minimum of four.
+* For both lens models, ``lightcurve.py`` requires a relative
+  multipole correction of at most 0.1%.
+
+For image :math:`i`, let :math:`a_i` be the signed point-source
+magnification and :math:`\delta_{2,i}` and :math:`\delta_{4,i}` the
+quadrupole and hexadecapole corrections. The last check sums the
+absolute corrections over the physical images,
 
 .. math::
 
@@ -35,62 +42,65 @@ quadrupole and hexadecapole corrections. The additional test in
         {\max\!\left(1,\sum_i|a_i+\delta_{2,i}+\delta_{4,i}|\right)}
    \leq 10^{-3}.
 
-The tests use a uniform disk so the choice of epochs is independent
-of limb darkening. The returned magnification on either path uses the
-requested brightness profile. The ratio measures the size of the
-corrections and provides no bound on the remaining error.
+This ratio measures the size of the corrections and gives no bound
+on the remaining error. The checks use a uniform disk, so changing
+:math:`u_1` does not affect the selection of epochs. Both methods
+return the magnification for the specified brightness profile.
 
 .. _cpu-limb-trace:
 
 Tracking the roots
 ------------------
 
-In ``support.py``, ``_trace_images`` solves a polynomial of degree five
-for a binary or ten for a triple at each of 112 source phases.
-The algebraic roots at one phase initialise the next solve. After
-refinement, each row holds the positions of one candidate around
-the limb. A separate mask records where it is a physical image, as
-in the :ref:`fold example <finite-source-tracks>`.
+For each of 112 angles :math:`\phi` around the source limb,
+``_trace_images`` in ``support.py`` solves a polynomial of degree
+five for a binary or ten for a triple. The roots at one angle
+initialise the next solve. Each row of the resulting array tracks
+one root around the limb. A mask records where the root is a
+physical image, as in the :ref:`fold example <finite-source-tracks>`.
 
 The binary solver keeps the three roots with the smallest
 lens-equation residuals and any others within tolerance. The triple
 solver rejects large residuals and checks for duplicate roots.
 
-After a full turn the roots can return in a different order.
-``tracked_limb_neighbors`` matches the last phase to the first by
-minimising the sum of squared distances between paired roots in the
+The order of the roots can change over one circuit of the limb.
+To match the last sample to the first, ``tracked_limb_neighbors``
+minimises the sum of squared distances between paired roots in the
 image plane. This assignment is needed only at the join.
 
 .. _cpu-coordinate-rule:
+.. _cartesian-strips-or-polar-rays:
 
-Cartesian strips or polar rays?
---------------------------------
+Choice of integration coordinates
+---------------------------------
 
-In ``one_shot.py``, ``_select_chart`` measures motion between
-neighbouring physical points only when the image count stays the
-same. For each such step, :math:`\bar r_i` is the mean radius of
-the endpoints about the binary centre of mass. With source phase
-step :math:`\Delta\phi=2\pi/112`, the code computes
+In ``one_shot.py``, ``_select_chart`` chooses between Cartesian strips
+and polar rays using the displacements of the images as the source
+limb angle increases by :math:`\Delta\phi=2\pi/112`. A step contributes
+only if both endpoints are physical and the image count is unchanged.
+
+For step :math:`i`, let :math:`\Delta r_i` and :math:`\Delta\theta_i`
+be the changes in image radius and angle about the binary centre of
+mass. With :math:`\bar r_i` the mean radius of the two endpoints,
+the solver computes
 
 .. math::
 
    R=\frac{\sum_i\bar r_i\,|\Delta\theta_i|}{\sum_i|\Delta r_i|},
    \qquad P=R\,\frac{\max_i|\Delta\theta_i|}{\Delta\phi}.
 
-:math:`R` measures how strongly tangential motion dominates across
-all images. :math:`P` also accounts for how far the image angle
-can advance in one source step. The Cartesian gaps :math:`g_x` and
-:math:`g_y` are the largest absolute steps in each coordinate divided
-by the full span of all physical samples on that axis. At day
-:math:`-0.6`, :math:`R=6.46` and :math:`P=4.88`. The latter exceeds
-:math:`\max(g_x,g_y)=0.0215`, so the CPU selects polar rays.
+:math:`R` is the ratio of total tangential to radial displacement
+over all images. :math:`P` also accounts for the largest change in
+image angle per step. The Cartesian gaps :math:`g_x` and :math:`g_y`
+are the largest absolute steps along each axis divided by the full
+span of the physical samples along that axis.
 
-* **Constant image count.** The CPU favours polar rays when
-  :math:`P>\max(g_x,g_y)`, when a projected turn may have been
-  missed or when the image geometry is uncertain. If only the
-  minimum number of images is present, the geometry is reliable
-  and both gaps are at most :math:`4\times10^{-4}`, the CPU keeps
-  Cartesian strips.
+* **Constant image count.** The solver favours polar rays when
+  :math:`P>\max(g_x,g_y)`, when a projected extremum may have been
+  missed or when the image geometry is uncertain. It retains
+  Cartesian strips if the image count is minimal (three for a
+  binary or four for a triple), the geometry is reliable and both
+  gaps are at most :math:`4\times10^{-4}`.
 * **Changing image count.** Polar rays require a change between
   three and five images for a binary or four and six for a triple,
   with :math:`R>1` and :math:`P>g_x`.
@@ -100,18 +110,25 @@ polar rays. For triples, the list of candidate angular limits must
 also fit in the allocated array. These thresholds are heuristics.
 The CPU integrates once in the selected coordinates.
 
-For Cartesian strips the CPU normally fixes :math:`x`. With only
-the minimum number of images it compares the turns in both
-projections. It prefers an even count, then the count closer to
-two turns per image. Ties keep :math:`x`.
+On day −0.6 of the binary example, all limb points have five images.
+Here :math:`R=6.46` and :math:`P=4.88`. Since :math:`P` exceeds
+:math:`\max(g_x,g_y)=0.0215`, the solver selects polar rays.
+
+For Cartesian strips the solver normally fixes :math:`x`. If all
+limb points have the minimum image count, it counts the extrema of
+the image boundaries projected onto each axis. It prefers an even
+count, then the count closer to two extrema per image. Ties keep
+:math:`x` fixed.
 
 .. _cpu-boundary-roots:
+.. _from-a-cut-to-a-polynomial:
 
-From a cut to a polynomial
---------------------------
+Polynomial for image boundaries
+-------------------------------
 
-In ``line_roots.py``, write :math:`z(\ell)=z_0+\ell\,v` with signed
-distance :math:`\ell` along a line in the image plane. A vertical
+In ``line_roots.py``, a line in the image plane is parametrised as
+:math:`z(\ell)=z_0+\ell\,v`, where :math:`\ell` is the signed
+distance from :math:`z_0` along the line. A vertical
 strip has :math:`v=i` and a polar ray has :math:`v=e^{i\theta}`.
 The CPU shifts the origin :math:`z_0` along the line before forming
 the coefficients to reduce cancellation. Define
@@ -123,7 +140,8 @@ the coefficients to reduce cancellation. Define
 
 Each denominator in the lens equation cancels one factor of :math:`D`.
 The boundary equation :math:`|B(\ell)|^2-\rho^2|D(\ell)|^2=0` is a real
-polynomial of degree :math:`2N+2` (six or eight). The CPU converts
+polynomial of degree :math:`2N+2` for :math:`N` lenses (six for a
+binary and eight for a triple). The solver converts
 the roots back to the original line coordinate and refines real
 crossings against the lens map.
 
@@ -168,7 +186,8 @@ integrating :math:`\mu` directly are
    W_k=\frac{\pi h}{13}\sin\gamma_k.
 
 For a polar ray, :math:`\ell_k=r_k`. The weighted area per radian
-is the sum over the :ref:`blue dots on one segment <cpu-brightness-samples>`,
+is estimated from the :ref:`quadrature points <cpu-brightness-samples>`
+on each segment,
 
 .. math::
 
@@ -182,24 +201,28 @@ For a Cartesian strip, omit the radial factor :math:`r_k`.
 Adaptive quadrature across cuts
 --------------------------------
 
-``integrate_adaptive_moments`` maps the unit interval to each
-occupied interval :math:`[a,b]` by
-:math:`x=a+(b-a)\sin^2(\pi u/2)`. It subdivides in :math:`u` and
-includes :math:`dx/du` in the weights. This concentrates cuts near
-the ends where two crossings can merge.
+Let :math:`x` denote the outer integration variable (the ray angle
+:math:`\theta` for polar integration or the strip position for
+Cartesian integration). For each occupied interval :math:`[a,b]`,
+``integrate_adaptive_moments`` uses
+:math:`x=a+(b-a)\sin^2(\pi u/2)` with :math:`0\le u\le 1`.
+It subdivides in :math:`u` and includes :math:`dx/du` in the weights.
+This concentrates cuts near the ends where two crossings can merge.
 
-Each interval starts with two panels. The solver estimates the
-discrepancy on each panel separately for the area and the
-limb-darkening moment.
+Each interval starts with two panels. On each panel the solver
+compares two quadrature rules for each of the
+:ref:`image moments <cpu-image-moments>`, the area :math:`M_0` and
+the limb-darkening moment :math:`M_1`.
 
 * On a five-point Gauss panel it compares the integral with a
   coarser estimate from the first, third and fifth samples.
 * On an eleven-point Kronrod panel it compares the new integral with
   the original five-point estimate.
 
-The solver adds the two absolute discrepancies and refines the panel
-with the largest sum that fits the remaining budget. Upgrading a
-Gauss panel costs six new cuts. Splitting a Kronrod panel costs ten.
+Refining a Gauss panel requires six additional cuts and splitting
+a Kronrod panel requires ten. Among the panels that can be refined
+within the remaining budget, the solver selects the one with the
+largest sum of absolute discrepancies.
 
 At day :math:`-0.6`, ten occupied intervals required 100 initial
 rays. Fourteen panels needed six more rays each, giving
@@ -210,16 +233,19 @@ rays. Fourteen panels needed six more rays each, giving
 Stopping rule
 ~~~~~~~~~~~~~
 
-For each moment the CPU sums the absolute panel discrepancies and
-compares the sum with :math:`10^{-4}` times the moment's absolute value.
-Both moments must pass twice in succession with no invalid roots.
-The CPU also stops when no further refinement fits the shared budget
-of :math:`84\,N_{\rm intervals}` cuts, where :math:`N_{\rm intervals}`
-counts occupied intervals. Reaching the budget alone sets no status
-flag. A zero :ref:`status <cpu-status>` gives no error bound and
-does not identify which path ran. See :doc:`benchmarks` for measured
-errors and :ref:`how the image boundaries move <cpu-crossing-derivatives>`
-for the effect on derivatives.
+For each moment :math:`M_i`, the sum of the absolute panel
+discrepancies must be at most :math:`10^{-4}|M_i|`. Both moments
+must meet this condition twice in succession with no invalid roots.
+
+The solver also stops if no further refinement fits within the
+limit of :math:`84\,N_{\rm intervals}` cuts, where
+:math:`N_{\rm intervals}` is the number of occupied intervals.
+Reaching this limit alone sets no status flag.
+
+A zero :ref:`status <cpu-status>` gives no error bound and does
+not indicate which method was used. See :doc:`benchmarks` for
+measured errors and :ref:`cpu-crossing-derivatives` for the
+effect on derivatives.
 
 .. _cpu-gpu-rules:
 
@@ -239,7 +265,7 @@ integrates over illuminated arcs.
      - CPU
      - GPU
    * - Trace the limb
-     - 112 source phases
+     - 112 angles around the source limb
      - 127 samples for a binary, 128 for a triple
    * - Outer integral
      - Adaptive rays or strips, 5 or 11 points per panel
@@ -253,7 +279,7 @@ angular arcs. Its public functions use a fixed order even when the
 embedded error estimate is large.
 
 The :ref:`GPU setting <gpu-configuration>` ``n_limb`` controls the
-**boundary trace**. A binary uses ``2 * n_limb - 1`` samples and a
-triple uses ``n_limb``. Both counts include the repeated endpoint.
+sampling of the source limb. A binary uses ``2 * n_limb - 1`` samples
+and a triple uses ``n_limb``. Both counts include the repeated endpoint.
 Increasing this setting can move integration limits without increasing
 the number of points per interval.

@@ -1,15 +1,16 @@
 Differentiating a light curve
 =============================
 
-Where would another observation help constrain the source radius?
-For the :doc:`binary event <usage>`, the derivative
-:math:`\partial A/\partial\rho` measures how strongly the magnification
-responds to a small change in radius at each observation time.
+For the :ref:`static binary example <setting-up-the-event>`, we
+calculate the derivatives of :math:`A(t)` with respect to the seven
+event parameters. We use :math:`\partial A/\partial\rho` to identify
+the epochs most sensitive to the source radius.
 
 Setting up the event
 --------------------
 
-Use the same seven parameters and 500 observation times as before.
+We evaluate the derivatives at :math:`\rho=0.005` on the same
+500-point time grid as the light curve.
 
 .. code-block:: python
 
@@ -28,25 +29,41 @@ Use the same seven parameters and 500 observation times as before.
 Calculating the Jacobian
 ------------------------
 
-``jax.jacfwd`` differentiates the first argument by default. Here
-that means varying the event parameters while holding the observation
-times and limb darkening fixed. Use floating-point values for all
-parameters you differentiate. The CPU integrator's adaptive loops
-require forward mode.
+The adaptive CPU integrator requires forward-mode differentiation.
+By default, ``jax.jacfwd`` differentiates the first argument
+(``parameters``) at fixed ``times`` and ``u1``. Use floating-point
+values for the parameters.
 
 .. code-block:: python
 
    jacobian = jax.jacfwd(mj.binary_lightcurve)(parameters, times, u1=0.5)
    print(jacobian["rho"].shape)  # (500,)
 
-The derivative dictionary has the same keys as ``parameters``.
-For example, ``jacobian["rho"][i]`` gives the change in magnification
-per unit change in source radius at ``times[i]``.
-If your fitter expects a matrix, :ref:`choose the free parameters
-<fitting-motion-parameters>` to get one column for each of them.
+For this dictionary input, ``jacobian["rho"][i]`` is
+:math:`\partial A(t_i)/\partial\rho`. Each key in ``parameters``
+gives one column of the Jacobian. With a
+:ref:`parameter vector <lightcurve-vectors>` as input, the result is
+a matrix with one row per epoch and one column per parameter.
+See :ref:`fitting-motion-parameters` to select the free parameters.
 
-Looking at one derivative
--------------------------
+.. _looking-at-one-derivative:
+
+Derivative with respect to the source radius
+--------------------------------------------
+
+.. figure:: _static/binary_radius_derivative.png
+   :alt: The derivative with respect to source radius is positive near day −0.67 and negative near day −0.58. It is close to zero over most of the event.
+   :width: 100%
+
+   A :ref:`larger source <source-radius-comparison>` smooths the rise
+   near the peak. It increases the magnification near day −0.67 and
+   decreases it near day −0.58.
+
+The maximum and minimum of :math:`\partial A/\partial\rho` are
+2.2 hours apart on this grid. The :doc:`HMC example <inference>`
+has a four-hour cadence and only one observation between these extrema.
+For fixed source and blend fluxes, the corresponding flux derivative
+is :math:`\partial F/\partial\rho=F_s\,\partial A/\partial\rho`.
 
 .. code-block:: python
 
@@ -62,27 +79,14 @@ Looking at one derivative
    axes[1].set(xlabel="Time (days)", ylabel=r"$\partial A / \partial\rho$")
    plt.show()
 
-.. figure:: _static/binary_radius_derivative.png
-   :alt: The radius derivative changes sign during the steep rise near day −0.6 and stays close to zero over most of the event.
-   :width: 100%
-
-   Increasing the radius raises the magnification near day −0.67
-   and lowers it near day −0.58. The sign change reflects the smoothing
-   of the sharp rise.
-
-The maximum and minimum are only about two hours apart. The
-:doc:`inference` example samples every four hours, so it resolves
-little of this structure. For fixed source and blend fluxes, multiply
-the derivative by :math:`F_s` to obtain the response in flux units.
-
 .. _values-and-derivatives-in-one-call:
 
 Magnification and derivatives in one call
 -----------------------------------------
 
-For repeated fits, evaluate the model once per parameter set.
-With ``has_aux=True``, JAX differentiates the first output of
-``with_value`` and returns the second unchanged.
+In a fit, the residuals and their Jacobian often require the same
+model evaluation. With ``has_aux=True``, JAX differentiates the first
+copy of ``A`` in ``return A, A`` and returns the second unchanged.
 
 .. code-block:: python
 
@@ -98,16 +102,17 @@ binary or ten triple derivatives. See :doc:`working_with_jax` for
 compilation and GPU use.
 
 .. _cpu-crossing-derivatives:
+.. _how-the-image-boundaries-move:
 
-How the image boundaries move
------------------------------
+Derivatives of image boundary positions
+---------------------------------------
 
-In the :doc:`CPU finite-source integral <finite_source_cpu>`, each
-cut enters and leaves the images at positions that depend on the
-model parameters. Let :math:`\ell` be distance along a cut, and
-:math:`p` a parameter such as :math:`\rho`. At each crossing the lens
-map :math:`\mathcal L` takes the image point :math:`z(\ell)` to the
-source limb, so
+In the :doc:`CPU finite-source integral <finite_source_cpu>`, the
+integration limits are the intersections of a line or ray with the
+image boundaries. Let :math:`\ell` be the distance along the line
+or ray and :math:`p` a parameter such as :math:`\rho`. At each
+intersection, the lens map :math:`\mathcal L` maps :math:`z(\ell)`
+to the limb of the source centred at :math:`w_c`,
 
 .. math::
 

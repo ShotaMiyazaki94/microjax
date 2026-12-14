@@ -1,9 +1,13 @@
 Benchmarks
 ==========
 
-These figures show how the :doc:`CPU finite-source integral <finite_source_cpu>`
-performed near binary-lens caustics with linear limb darkening
-(:math:`u_1=0.5`). The measurements come from microJAX
+We compared the :doc:`CPU finite-source integral <finite_source_cpu>`
+with reference magnifications near binary-lens caustics for
+:math:`u_1=0.5`. Each timing is for one source position. We disabled
+the multipole approximation in microJAX, so the runtime ratio for
+a full light curve can differ from the values below.
+
+The benchmark used microJAX
 `998c548 <https://github.com/ShotaMiyazaki94/microjax/commit/998c548>`_
 on 6 November 2026. To check a newer version, :ref:`run the bundled cases
 <running-a-comparison>`.
@@ -16,9 +20,9 @@ Overall accuracy and speed
   The median was :math:`2.24\times10^{-5}` and the largest difference was
   :math:`6.19\times10^{-4}`.
 * **Speed.** Across 12,236 paired timings with VBMicrolensing (VBM),
-  the median ratio :math:`t_{\rm VBM}/t_{\rm microJAX}` was **1.20**
-  (95% bootstrap interval 1.17–1.22). Ratios above one favour microJAX,
-  and those below one favour VBM.
+  the median runtime ratio :math:`t_{\rm VBM}/t_{\rm microJAX}` was 1.20
+  (95% bootstrap interval 1.17–1.22). A ratio above one indicates a
+  shorter runtime for microJAX.
 
 .. raw:: html
 
@@ -38,25 +42,25 @@ Overall accuracy and speed
    :width: 100%
    :target: _static/cpu_overview.png
 
-   Each curve gives the fraction of positions at or below the value on
-   the horizontal axis. The dashed black curve combines all groups. The
-   dots mark the 99th percentile of the relative error
-   (:math:`7.51\times10^{-5}`, left) and the median speed ratio (right).
+   Cumulative distributions of relative error (left) and runtime ratio
+   (right). The dashed black curves include all groups. The dots mark
+   the 99th percentile of the relative error and the median runtime
+   ratio. For the full sample these are :math:`7.51\times10^{-5}` and
+   1.20, respectively.
 
 Variation across the parameter range
 ------------------------------------
 
-The overall median hides a dependence on source size. In the lowest
-mass-ratio bin (left column of panel **a**), microJAX was faster for
-the two smallest source-radius bins and VBM was faster for the three
-larger bins.
+The runtime ratio depends on the source radius. In the lowest mass-ratio
+bin (left column of panel a), microJAX was faster for the two smallest
+source-radius bins and VBM was faster for the three larger bins.
 
 .. figure:: _static/cpu_parameter_maps_ld.png
    :alt: Median speed ratios and 99th-percentile errors grouped by mass ratio, source radius and reference magnification.
    :width: 100%
    :target: _static/cpu_parameter_maps_ld.png
 
-   The top row shows median speed ratios. The bottom row shows the
+   The top row shows median runtime ratios. The bottom row shows the
    99th-percentile relative error in units of :math:`10^{-5}`, so a cell
    labelled 10 corresponds to :math:`10^{-4}`. Grey cells have fewer
    than 15 timing pairs (top) or 50 reference positions (bottom).
@@ -66,27 +70,28 @@ the estimates vary across 4,000 bootstrap samples drawn within
 :math:`(q,\rho)` bins. Thick and thin bars span 68% and 95% intervals.
 These intervals exclude uncertainty in the reference values.
 
-What was compared
------------------
+.. _what-was-compared:
+
+Benchmark conditions
+--------------------
 
 **Sample.** Each of 12,325 configurations contributed one source position
 near a caustic. The grid covered :math:`10^{-6}\le q\le1`,
 :math:`0.5\le s\le1.5` and :math:`3\times10^{-5}\le\rho\le1`.
 The selection balanced magnification bins within each :math:`(q,\rho)`
-bin. In a light curve, the mix of positions and the use of the multipole
-approximation can change the relative speed.
+bin.
 
 **Reference.** The accuracy comparison used saved VBBinaryLensing values
 with selected cases rechecked using VBM at ``Tol=RelTol=1e-8``.
 It excluded 81 positions without a reference and retained 1,154 positions
 where microJAX flagged uncertain image geometry.
 
-**Timing.** microJAX evaluated the full image integral at every position.
-VBM used ``BinaryMag2`` with ``Tol=RelTol=1e-4`` and ``a1=0.5``. Each ratio
-compares the median of three synchronised calls per code at the same
-position after warm-up. Eight timed VBM values differed from the reference by
-more than 0.1%, so those pairs were excluded. The run used JAX and jaxlib
-0.8.0 in double precision and VBM 5.3.5 on an arm64 CPU running macOS 26.5.
+**Timing.** VBM used ``BinaryMag2`` with ``Tol=RelTol=1e-4`` and
+``a1=0.5``. At each position we used the median of three synchronised
+calls per code after warm-up. Eight timed VBM values differed from the
+reference by more than 0.1%, so those pairs were excluded. The run
+used JAX and jaxlib 0.8.0 in double precision and VBM 5.3.5 on an
+arm64 CPU running macOS 26.5.
 
 .. _running-a-comparison:
 

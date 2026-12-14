@@ -1,8 +1,10 @@
 Point sources and caustics
 ==========================
 
-The first two functions use the :ref:`finite-source coordinates <lens-coordinates>`.
-See :doc:`../coordinates` for the lens positions and source trajectory.
+``mag_point_source`` and ``critical_and_caustic_curves`` use the
+:ref:`same origin as the finite-source functions <lens-coordinates>`,
+the centre of mass of lenses 1 and 2. See :doc:`../coordinates` for
+the lens positions and source trajectory.
 
 .. autofunction:: microjax.point_source.mag_point_source
 
@@ -13,14 +15,15 @@ See :doc:`../coordinates` for the lens positions and source trajectory.
 Lens mapping
 ------------
 
-These functions use the **midpoint** of lenses 1 and 2 as the origin.
-Its position is :math:`M=s(1-q)/[2(1+q)]` in the binary centre-of-mass
-frame. To check an image :math:`z` of a source :math:`w`, pass :math:`z-M`
-to ``lens_eq`` and compare its output with :math:`w-M`.
-The primary is at ``-a`` and the secondary at ``+a``, with ``a = s/2``.
+``lens_eq`` and ``lens_eq_det_jac`` use the **midpoint** of lenses 1 and 2
+as the origin. The primary is at ``-a`` and the secondary at ``+a``, with
+``a = s/2``.
 
-For a triple lens, the same geometry supplies the shift and all
-the mapping parameters.
+In the binary centre-of-mass frame, the midpoint is
+:math:`M=s(1-q)/[2(1+q)]`. To check an image :math:`z` of a source
+:math:`w`, pass :math:`z-M` to ``lens_eq`` and compare its output with
+:math:`w-M`. For a triple lens, ``lens.shifted`` gives :math:`M` and
+``lens.midpoint_params`` gives the lens parameters in the midpoint frame.
 
 .. code-block:: python
 

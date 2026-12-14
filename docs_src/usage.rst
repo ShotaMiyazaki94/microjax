@@ -1,16 +1,19 @@
 A binary light curve
 ====================
 
-A low-mass companion produces a short dip and a sharp rise near the
-peak of this event. How does the size of the source affect that feature?
+We first calculate the light curve of a static binary lens with
+:math:`q=10^{-3}` and :math:`s=1` for two source radii. A
+:ref:`second example <binary-motion-example>` includes annual parallax
+and orbital motion of the lens and source.
 
 .. _setting-up-the-event:
 
 Calculating the magnification
 -----------------------------
 
-Enable double precision before creating any arrays. The first example
-uses days relative to closest approach.
+Time is measured in days from closest approach to the binary centre
+of mass (:math:`t_0=0`). The Einstein timescale is :math:`t_E=10` days.
+Enable double precision before creating JAX arrays.
 
 .. code-block:: python
 
@@ -28,26 +31,36 @@ uses days relative to closest approach.
    A = mj.binary_lightcurve(parameters, times, u1=0.5)
    print(f"{A.max():.2f}")  # 10.48
 
-:func:`~microjax.binary_lightcurve` returns one magnification for each
-of the 500 times. Pass the linear limb-darkening coefficient ``u1``
-separately from the event parameters.
+:func:`~microjax.binary_lightcurve` returns :math:`A(t)` at the 500
+input times. The linear limb-darkening coefficient ``u1`` is a separate
+argument.
 
-At closest approach on day zero (``t0``), the source is 0.1 Einstein
-radii (``u0``) from the binary centre of mass. It travels one Einstein radius
-in 10 days (``tE``) at an angle of 50° to the binary axis. Pass
-``alpha`` in radians. The :doc:`trajectory diagram <coordinates>` shows
-which side of the origin corresponds to positive ``u0``.
+The mass ratio is :math:`q=m_2/m_1`. The projected separation ``s``,
+impact parameter ``u0`` and source radius ``rho`` are in units of the
+angular Einstein radius :math:`\theta_E` for the total lens mass.
+The :doc:`trajectory angle <coordinates>` is measured counterclockwise
+from the axis pointing from lens 1 to lens 2. Pass ``alpha`` in radians.
 
-The companion has one thousandth of the primary's mass (``q``).
-The lens separation (``s``) and source radius (``rho``) are both in
-Einstein radii.
+.. _plotting-the-event-optional:
 
-Plotting the event (optional)
------------------------------
+Light curve and source trajectory
+---------------------------------
 
-Where is the source relative to the caustic at the peak? Pass the same
-parameters and times to ``.geometry()``. The index ``i`` picks out the
-same observation on the light curve and the source track.
+.. figure:: _static/binary_lightcurve.png
+   :alt: The red trajectory passes outside the caustic. The dots mark the sampled peak and the source position at that time.
+   :width: 100%
+
+   The maximum sampled magnification is 10.48 on day −0.55, before
+   closest approach to the centre of mass. The dots mark the same
+   epoch in both panels. The source moves towards the upper right
+   along the red line and remains outside the caustic (dark curve).
+   The cross marks lens 1. Lens 2 lies outside the plotted region.
+   Both spatial coordinates are in units of :math:`\theta_E`.
+
+The :ref:`geometry method <light-curve-geometry>` uses the same
+parameters and observation times as the light curve. The index
+``i = A.argmax()`` gives the peak time ``times[i]`` and the corresponding
+source position ``geom.source[i]``.
 
 .. code-block:: python
 
@@ -70,18 +83,14 @@ same observation on the light curve and the source track.
    plane.set(xlim=(-0.18, 0.18), ylim=(-0.16, 0.16), xlabel="x", ylabel="y")
    plt.show()
 
-.. figure:: _static/binary_lightcurve.png
-   :alt: The light curve and the corresponding source track near the caustic. The two dots mark the same peak just before day zero.
-   :width: 100%
+.. _source-radius-comparison:
 
-   The dots mark the peak magnification of 10.48 on day −0.55.
-   The right panel shows the source moving up and to the
-   right past the caustic. The cross marks lens 1. Lens 2 lies outside
-   the view. Both axes are in Einstein radii.
+Effect of the source radius
+---------------------------
 
-A larger source averages the magnification over a wider area, smoothing
-the sharp rise. Double the radius in a copy of the dictionary and
-compare the curves over the two days around the peak.
+Increasing :math:`\rho` from 0.005 to 0.01 smooths the sharp rise
+after the dip. With the other parameters fixed, the maximum sampled
+magnification decreases from 10.48 to 10.28.
 
 .. code-block:: python
 
@@ -95,58 +104,65 @@ compare the curves over the two days around the peak.
    ax.legend()
    plt.show()
 
-:doc:`autodiff` shows how to measure this sensitivity to source radius
-at each time.
+The :ref:`derivative with respect to the source radius
+<looking-at-one-derivative>` changes sign during this rise.
 
 Magnification to observed flux
 ------------------------------
 
-For source flux :math:`F_s` and blend flux :math:`F_b`, the model
-photometry is
+For source flux :math:`F_s` and blend flux :math:`F_b`, the model flux is
 
 .. math::
 
    F(t) = F_s A(t) + F_b.
 
-At baseline :math:`A=1`, so the flux is :math:`F_s+F_b`. For multiple
-data sets, use :doc:`linear_chi2 <api/likelihood>` to fit a separate
-pair of fluxes to each one.
+The baseline flux is :math:`F_s+F_b`. Use
+:func:`~microjax.likelihood.linear_chi2` to fit :math:`F_s` and
+:math:`F_b` for each photometric data set.
 
 .. _binary-motion-example:
 
 Parallax, lens orbital motion and xallarap
 ------------------------------------------
 
-For a longer event with ``tE = 100`` days, add one effect at a time.
-Annual parallax bends the apparent source track as Earth moves.
-Keplerian lens orbital motion (LOM) rotates and reshapes the caustic.
-Xallarap adds the orbital motion of the source itself.
+For a second binary event with :math:`t_E=100` days, we add
+annual parallax, Keplerian lens orbital motion (LOM) and source
+orbital motion (xallarap) in this order. The reference epoch for
+all three effects is :math:`t_{\rm ref}=t_0` (HJD 2458400).
 
-Why do **four light curves** give **three source tracks**? In fixed
-sky coordinates, the source follows the same path for Parallax and
-Parallax + LOM. Only the lens configuration changes between them.
+The right panel uses fixed sky coordinates. The positive :math:`x`
+axis points from lens 1 to lens 2 at :math:`t_{\rm ref}`. The Parallax
+and Parallax + LOM models have the same source trajectory (dash-dotted
+line). Lens orbital motion changes the projected separation and position
+angle of the binary, so the caustic varies with time.
 
 .. figure:: _static/binary_motion.png
    :width: 100%
-   :alt: Four light curves on the left and three source tracks on the right. The peaks of the red curve match the source positions and caustics at days −36.8, +0.8 and +30.6.
+   :alt: Four light curves (left) and three source trajectories (right). The markers indicate the peaks of the red curve and the source positions at days −36.8, +0.8 and +30.6. The caustic is shown at each epoch.
 
-   Match each peak on the left to the source centre on the right
-   using the circle, square and triangle. The source moves upwards
-   along the red track. The line sample beside each date identifies
-   the caustic at that peak.
+   The circle, square and triangle mark the peaks of the red light
+   curve and the corresponding positions on the red trajectory
+   (Parallax + xallarap). The dashed, solid and dotted caustics are
+   for days −36.8, +0.8 and +30.6 relative to :math:`t_{\rm ref}`,
+   respectively.
 
-The source passes close to three cusps in succession. To isolate
-xallarap, compare the dotted orange curve with the solid red curve.
-The lens orbit is identical in both. The source's 90-day orbit
-brings it closer to the lower and upper cusps in this example,
-raising both outer peaks. The middle peak barely changes because
-the source tracks share the same position and velocity at day zero.
+Each peak corresponds to a cusp approach. The orange and red curves
+use the same lens orbit. With xallarap (red), the 90-day source orbit
+brings the source closer to the lower and upper cusps, increasing the
+first and third peak magnifications. The second peak changes little
+because the source position and velocity agree at :math:`t_{\rm ref}`.
 
-Annual parallax requires observing dates. Give ``times``, ``t0`` and
-``tref`` in HJD − 2450000. Here day zero is HJD 2458400. We use
-that date for parallax and both orbits. For xallarap, ``xi`` is the
-source's orbital semimajor axis in Einstein radii and ``period``
-is in days.
+The :download:`complete script <../example/cpu/binary_motion.py>`
+identifies the peaks on the time grid and marks them in both panels.
+
+Model parameters
+~~~~~~~~~~~~~~~~
+
+For annual parallax, specify ``times``, ``t0`` and ``tref`` in HJD − 2450000.
+The components of the microlens parallax vector are ``piEN`` (north)
+and ``piEE`` (east). For xallarap, ``xi`` is the semimajor axis of the
+source orbit in units of :math:`\theta_E` and ``period`` is in days.
+See :doc:`api/trajectory` for the orbital parameters.
 
 .. literalinclude:: ../example/cpu/binary_motion.py
    :language: python
@@ -154,10 +170,12 @@ is in days.
    :end-before: days = np.asarray
    :dedent: 4
 
-Use :ref:`the geometry <light-curve-geometry>` to draw each distinct
-track once. The positive :math:`x` axis points from lens 1 to lens 2
-at ``tref``. Changing ``epoch`` selects the caustic at each peak
-of ``A_full`` while keeping the source track fixed.
+Caustics at the three peaks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In ``curve.geometry()``, ``times`` specifies the full source trajectory.
+The argument ``epoch`` selects the lens positions and caustic at one
+time. Here we use the three peak times of ``A_full``.
 
 .. code-block:: python
 
@@ -198,7 +216,5 @@ of ``A_full`` while keeping the source track fixed.
                     ncol=2, frameon=False, columnspacing=1)
    plt.show()
 
-The :download:`complete script <../example/cpu/binary_motion.py>`
-finds the peaks on the observing grid and marks them in both panels.
 See :ref:`fitting-motion-parameters` to vary the parallax and source
 orbit in a fit.

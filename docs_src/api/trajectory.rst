@@ -3,21 +3,24 @@ Trajectories
 
 .. py:module:: microjax.trajectory
 
-Earth's motion (parallax) and the source's orbit (xallarap) shift the
-source along and across its track for both binary and triple lenses.
-In a moving binary, the lens orbit also changes the separation and
-turns the lens axis. See
-:doc:`../coordinates` for the sign of ``u0``, the definition of ``alpha``
-and the :ref:`conversion to VBMicrolensing <vbm-coordinates>`.
+For binary and triple lenses, annual parallax and xallarap add offsets
+along and perpendicular to the unperturbed source trajectory. Binary
+lens orbital motion changes the projected separation :math:`s(t)` and
+the position angle of the lens axis :math:`\theta_L(t)`.
+
+See :doc:`../coordinates` for the sign of ``u0``, the definition of
+``alpha`` and the :ref:`conversion to VBMicrolensing <vbm-coordinates>`.
 
 A Keplerian binary
 ------------------
 
-Start with the :ref:`longer binary event <binary-motion-example>`
-and include only the lens orbit. Here ``t0`` is the time of closest
-approach on the unperturbed track. We choose the same date for
-``tref``, when the binary has separation ``s`` and the track makes
-an angle ``alpha`` with the lens axis. All dates are in HJD − 2450000.
+This example uses the :ref:`binary event <binary-motion-example>`
+with lens orbital motion alone. The reference epoch ``tref`` is set
+to ``t0``, the time of closest approach on the unperturbed trajectory.
+At ``tref``, the projected separation is ``s`` and the source trajectory
+makes an angle ``alpha`` with the lens axis. Dates are in HJD − 2450000,
+angles in radians and :ref:`orbital rates <lens-orbit-rates>`
+(``w1, w2, w3``) in inverse days.
 
 .. code-block:: python
 
@@ -41,10 +44,11 @@ an angle ``alpha`` with the lens axis. All dates are in HJD − 2450000.
 Adding parallax and xallarap
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-All five :doc:`light curves <magnification>` accept the same motion
-parameters. For **annual parallax**, prepare the observer once per
-event using the sky coordinates in degrees. Add the north and east
-components of the microlens parallax vector to the dictionary.
+All five :doc:`light-curve functions <magnification>` accept the same
+parallax and xallarap parameters. For annual parallax, prepare the
+observer once per event using the ICRS coordinates ``RA, Dec`` in degrees.
+The dictionary entries ``piEN`` and ``piEE`` are the north and east
+components of :math:`\boldsymbol{\pi}_E`, respectively.
 
 .. code-block:: python
 
@@ -52,7 +56,7 @@ components of the microlens parallax vector to the dictionary.
    sky = dict(parameters, piEN=0.15, piEE=0.22)
    A = curve(sky, times, u1=0.5, observer=observer, tref=tref)
 
-For **xallarap**, add the source's barycentric semimajor axis ``xi``
+For xallarap, add the source's barycentric semimajor axis ``xi``
 in Einstein radii and its ``period`` in days. By default the orbit
 is circular and face-on. The optional angles ``inclination``, ``phase``,
 ``node`` and ``omega`` are in radians. Set ``ecc`` for an eccentric
@@ -72,9 +76,10 @@ orbit. See :func:`xallarap_offsets` for the angle conventions.
 Fitting a subset of parameters
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-As ``t0`` varies, the observer keeps the parallax reference date fixed.
-Pass ``tref`` to the light curve to keep both orbits referenced to
-that same date. Without ``tref``, the orbits use the current ``t0``.
+The parallax reference epoch is fixed when the observer is created.
+When fitting ``t0``, pass the same ``tref`` to the light-curve function
+to keep the orbital reference epoch fixed as well. Otherwise both
+orbits use the current value of ``t0``.
 
 For derivatives by name, differentiate the full dictionary.
 
@@ -84,8 +89,8 @@ For derivatives by name, differentiate the full dictionary.
    dA_dpiEN = jac["piEN"]
    dA_dxi = jac["xi"]
 
-For a fitter that takes a vector, list the parameters it can vary.
-Here the lens orbit and the orientation of the source orbit stay fixed.
+For a fit with five free parameters, ``model(x)`` updates only the entries
+listed in ``free``. All other parameters retain their values in ``both``.
 
 .. code-block:: python
 
@@ -106,12 +111,11 @@ same derivative as ``jac["piEN"]``.
 From offsets to source positions
 ---------------------------------
 
-For a custom trajectory, supply precomputed ``parallax=`` or
-``xallarap=`` offsets as two arrays matching ``times``. Omit the
-corresponding motion parameters and, for precomputed parallax, the
-observer. Write the sum of the offsets as :math:`(\Delta\tau, \Delta\beta)`.
-The :ref:`lens-frame diagram <rotating-lens-coordinates>` shows why the
-lens rotation :math:`\theta_L(t)` is subtracted from the track angle.
+Let :math:`(\Delta\tau,\Delta\beta)` be the sum of the parallax and
+xallarap offsets in the trajectory frame. A counterclockwise rotation
+:math:`\theta_L(t)` of the lens axis reduces the trajectory angle in
+the :ref:`lens frame <rotating-lens-coordinates>` by the same amount.
+The source position in this frame is
 
 .. math::
 
@@ -119,10 +123,15 @@ lens rotation :math:`\theta_L(t)` is subtracted from the track angle.
           + i\bigl(u_0+\Delta\beta(t)\bigr)\right]
           e^{i[\alpha-\theta_L(t)]}.
 
-The light curve evaluates :math:`A(w(t),\rho,s(t),q,u_1)` at each epoch.
-To inspect the geometry directly, set the initial lens-axis angle
-``alpha0`` to zero. The orbital function then returns the rotation
-relative to that axis.
+For precomputed offsets, pass ``parallax=(delta_tau, delta_beta)`` or
+``xallarap=(delta_tau, delta_beta)`` with each array shaped like ``times``.
+Omit the corresponding motion parameters and, for precomputed parallax,
+the observer.
+
+The following calculation reproduces ``A_lens_only`` with
+:math:`\Delta\tau=\Delta\beta=0`. Setting the initial lens-axis angle
+``alpha0`` to zero gives ``lens_angle`` equal to :math:`\theta_L(t)`.
+``mag_binary`` then evaluates :math:`A(w(t),\rho,s(t),q,u_1)` at each epoch.
 
 .. code-block:: python
 
@@ -134,31 +143,39 @@ relative to that axis.
        w, parameters["rho"], s=s, q=parameters["q"], u1=0.5,
    )
 
-This gives the same curve as ``A_lens_only``. The line-of-sight
-separation ``sz`` helps describe the orbit. Only the projected separation
-``s`` enters the lens equation.
+The orbit calculation also returns the line-of-sight separation ``sz``.
+The lens equation uses only the projected separation ``s``.
 
 .. autofunction:: source_trajectory
 
 .. autofunction:: to_rotating_lens_frame
 
+.. _lens-orbit-rates:
+
 Lens orbital motion
 -------------------
 
-The three rates in a circular or Keplerian orbit give the relative
-velocity at the reference epoch. In coordinates aligned with the initial
-binary, the separation and velocity are
+Let :math:`s_0=s(t_{\rm ref})` be the projected separation at the
+reference epoch. With the :math:`x` axis along the binary at that epoch,
+the relative position and velocity for a circular or Keplerian orbit are
 
 .. math::
 
    \boldsymbol r_0 = s_0(1,0,s_z/s_0),\qquad
    \boldsymbol v_0 = s_0(w_1,w_2,w_3).
 
-For a circular orbit :math:`\boldsymbol r_0\cdot\boldsymbol v_0=0`
-fixes the line-of-sight separation when :math:`w_3\ne 0`. A Keplerian
-orbit takes this separation and the semimajor axis ratio as inputs.
-Both models propagate the vectors from the reference epoch, so the
-circular limit needs no choice of periastron direction.
+At ``tref``, ``w1`` is :math:`\dot s/s_0`, ``w2`` is
+:math:`\dot\theta_L` and ``w3`` is :math:`\dot s_z/s_0`.
+Positive ``w2`` rotates the lens axis counterclockwise.
+
+* For a circular orbit, :math:`\boldsymbol r_0\cdot\boldsymbol v_0=0`
+  gives :math:`s_z/s_0=-w_1/w_3` for :math:`w_3\ne 0`.
+* For a Keplerian orbit, specify ``szs`` as :math:`s_z/s_0` and
+  ``ar`` as :math:`a/|\boldsymbol r_0|`, where :math:`a` is the
+  semimajor axis and :math:`|\boldsymbol r_0|` is the 3D separation.
+
+Both models propagate the position and velocity vectors directly,
+so the circular limit requires no periastron direction.
 
 .. autofunction:: linear_orbital_motion
 
@@ -187,11 +204,12 @@ The code solves :math:`E-e\sin E=M` and uses
 Two luminous sources
 ~~~~~~~~~~~~~~~~~~~~
 
-For two luminous sources, calculate the two offset pairs explicitly.
-Both stars share the primary's reference track. At the reference epoch
-the primary has zero offset and the secondary retains its separation
-from the primary. The mass ratio sets the two orbital radii. The flux
-ratio sets the weight of each light curve in the observed passband.
+Pass the source mass ratio ``q_source`` to ``xallarap_offsets`` and
+evaluate one light curve per star. Both offsets are relative to the
+primary's unperturbed trajectory. At ``tref`` the primary's offset is
+zero and the secondary's offset is its projected separation from the
+primary. The unlensed flux ratio ``flux_ratio`` in the observed passband
+sets the relative weights of the two magnifications.
 
 .. code-block:: python
 
@@ -215,8 +233,10 @@ Annual parallax
    :module: microjax
    :no-typesetting:
 
-``mj.earth_observer`` is the public shortcut for
-:func:`set_parallax_ephem`. Both return the same type of projector.
+``mj.earth_observer`` is an alias for :func:`set_parallax_ephem`.
+With the default ``use_HJD=True``, supply ``tref``, ``t0`` and ``times``
+in HJD − 2450000. For uncorrected observation times in JD − 2450000,
+set ``use_HJD=False``.
 
 .. autofunction:: set_parallax_ephem
 

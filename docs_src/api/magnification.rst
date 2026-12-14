@@ -1,18 +1,20 @@
 Finite-source magnification
 ===========================
 
-To calculate a light curve, choose the function for your lens model
-below. If you already know the source positions, go directly to
-:ref:`source-position-api`.
+For observation times :math:`t`, the :ref:`light-curve functions
+<event-light-curves>` return :math:`A(t)`. For known source positions
+:math:`w`, use :ref:`mag_binary or mag_triple <source-position-api>`
+to calculate :math:`A(w)`.
 
 .. _event-light-curves:
 
 Light curves from parameters
 ----------------------------
 
-Pass a dictionary of physical parameters and a one-dimensional array
-of observation times. The result contains one magnification per time.
-The linear limb-darkening coefficient ``u1`` defaults to zero.
+Pass the event parameters as a dictionary or a :ref:`parameter vector
+<lightcurve-vectors>`. The magnification array has the same shape as
+the one-dimensional array ``times``. Pass the linear limb-darkening
+coefficient ``u1`` separately. The default ``u1=0`` gives a uniform disk.
 
 .. code-block:: python
 
@@ -34,11 +36,42 @@ The linear limb-darkening coefficient ``u1`` defaults to zero.
                  microjax.triple_lightcurve
    :no-typesetting:
 
+All models use the following seven parameters. The origin is the centre
+of mass of lenses 1 and 2. The angular Einstein radius :math:`\theta_E`
+corresponds to the total lens mass, including lens 3 for a triple.
+The reference epoch ``tref`` defaults to ``t0``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
+
+   * - Parameter
+     - Definition
+   * - ``t0``
+     - Time of closest approach to the origin on the unperturbed trajectory.
+   * - ``tE``
+     - Einstein radius crossing time, in the same units as ``times`` and ``t0``.
+   * - ``u0``
+     - :doc:`Signed impact parameter <../coordinates>` of the unperturbed
+       trajectory, in units of :math:`\theta_E`.
+   * - ``q``
+     - Mass ratio :math:`m_2/m_1`.
+   * - ``s``
+     - Projected separation of lenses 1 and 2 at ``tref``, in units of
+       :math:`\theta_E`.
+   * - ``alpha``
+     - Angle in radians, measured counterclockwise from the binary axis
+       at ``tref`` to the direction of unperturbed source motion.
+   * - ``rho``
+     - Angular source radius :math:`\theta_*/\theta_E`.
+
+The additional parameters for each lens model are listed in vector order.
+
 .. list-table::
    :header-rows: 1
    :widths: 19 47 34
 
-   * - Lens
+   * - Lens model
      - Function
      - Extra parameters
    * - Static binary
@@ -53,34 +86,21 @@ The linear limb-darkening coefficient ``u1`` defaults to zero.
    * - :func:`Keplerian <microjax.trajectory.keplerian_orbital_motion>`
      - ``keplerian_binary_lightcurve``
      - ``w1, w2, w3, szs, ar``
-   * - :ref:`Triple <third-lens-coordinates>`
+   * - :ref:`Static triple <third-lens-coordinates>`
      - ``triple_lightcurve``
      - ``q3, s3, psi``
-
-All five models accept :ref:`parallax and xallarap
-<a-moving-binary-with-parallax-and-xallarap>`, together or separately.
-For annual parallax, add ``piEN`` and ``piEE`` to the dictionary and
-pass an :func:`observer <microjax.earth_observer>`. For xallarap,
-add ``xi`` and ``period``. The lens and source orbits use ``tref``
-(default ``t0``) as their reference epoch.
 
 For a triple, measure ``s3`` and ``psi`` from lens 1.
 :ref:`Convert saved midpoint fits <triple-midpoint-migration>` before use.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 22 78
+All five models accept :ref:`parallax and xallarap
+<a-moving-binary-with-parallax-and-xallarap>`, together or separately.
 
-   * - Track parameter
-     - Meaning
-   * - ``t0``
-     - Time of closest approach to the centre of mass of lenses 1 and 2 on the unperturbed track.
-   * - ``tE``
-     - Time to move one Einstein radius, in the same units as ``times`` and ``t0``.
-   * - ``u0``
-     - Signed closest separation from the binary centre of mass, in Einstein radii.
-   * - ``alpha``
-     - Trajectory angle from the binary axis at ``tref`` (default ``t0``), in radians.
+* For annual parallax, add ``piEN`` and ``piEE`` to the dictionary and pass
+  the result of :func:`~microjax.earth_observer` as ``observer``.
+  The observer sets the parallax reference epoch.
+* For xallarap, add ``xi`` and ``period`` to the dictionary. The source and
+  lens orbits use the light curve's ``tref`` (default ``t0``).
 
 When porting a VBMicrolensing fit, convert logarithms to physical
 values and check the :ref:`parameter order and angle <vbm-coordinates>`.
@@ -90,9 +110,9 @@ values and check the :ref:`parameter order and angle <vbm-coordinates>`.
 Source tracks and caustics
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Each light curve has a ``.geometry()`` method. Give it the same
-parameters, times and motion options as the light curve. Limb darkening
-does not enter the geometry. No magnification integral is evaluated.
+The ``.geometry()`` method takes the same event parameters, observation
+times and motion options as the light-curve function. Omit ``u1`` because
+the method does not evaluate the magnification integral.
 
 .. code-block:: python
 
@@ -103,13 +123,15 @@ does not enter the geometry. No magnification integral is evaluated.
    geom.plot(ax)
    plt.show()
 
-For a moving binary, ``epoch`` selects one lens configuration and
-defaults to ``tref``. The source track covers all observation times.
-The :ref:`binary motion example <binary-motion-example>` uses the
-same fixed axes for every snapshot. The positive :math:`x` axis points
-from lens 1 to lens 2 at ``tref``. The solver rotates the source into
-the :ref:`instantaneous lens frame <rotating-lens-coordinates>`,
-whereas the plot rotates each caustic back into the fixed frame.
+``geom.source`` contains the source positions at all observation times.
+``geom.lenses``, ``geom.critical`` and ``geom.caustics`` describe the lens at
+one ``epoch`` (default ``tref``).
+
+All four arrays use fixed sky coordinates. The positive :math:`x` axis
+points from lens 1 to lens 2 at ``tref``. In the :ref:`binary motion
+example <binary-motion-example>`, changing ``epoch`` changes the caustic
+and leaves ``geom.source`` unchanged. The magnification calculation uses
+the :ref:`instantaneous lens frame <rotating-lens-coordinates>`.
 
 Set ``npts`` (default 500) to change the number of samples per branch
 of :func:`~microjax.point_source.critical_and_caustic_curves`.
@@ -122,28 +144,32 @@ of :func:`~microjax.point_source.critical_and_caustic_curves`.
 Parameter vectors and derivatives
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-With a dictionary, :doc:`jax.jacfwd <../autodiff>` returns derivatives
-by name, such as ``jacobian["rho"]``. To fit parallax, xallarap or a
-subset of the parameters, :ref:`choose the free parameters by name
-<fitting-motion-parameters>` and keep the full dictionary in the model.
+Each light-curve function has a ``parameter_names`` attribute giving
+the vector order. The first seven entries are
+``t0, tE, u0, q, s, alpha, rho``, followed by the additional parameters
+in the model table. The columns of the :doc:`Jacobian <../autodiff>`
+follow the same order.
 
-For a fixed-order vector, each function's ``parameter_names`` gives
-the input order and the Jacobian column order. The first seven entries
-are ``t0, tE, u0, q, s, alpha, rho``, followed by the extra parameters
-in the model table. This order excludes parallax and xallarap.
+For a dictionary, ``jax.jacfwd`` returns derivatives by name, e.g.
+``jacobian["rho"]``. Use a dictionary to fit parallax or xallarap
+parameters, which are absent from ``parameter_names``. See
+:ref:`fitting-motion-parameters` for an example.
 
-With either input format, ``parallax=`` and ``xallarap=`` accept
-precomputed ``(delta_tau, delta_beta)`` arrays matching ``times``.
-Supply each effect only once.
+Both input formats accept precomputed offsets via ``parallax=`` and
+``xallarap=``. Each takes a pair ``(delta_tau, delta_beta)`` of arrays
+matching ``times``. Omit the corresponding parameters and, for precomputed
+parallax, the observer.
 
 .. _source-position-api:
 
 Source-position functions
 -------------------------
 
-Supply a one-dimensional complex array ``w = x + 1j*y``. For a binary,
-``s`` can be a scalar or a vector with one separation per position.
-For a triple, keep all lens parameters fixed.
+Supply a one-dimensional complex array ``w = x + 1j*y`` in the
+:ref:`lens frame <lens-coordinates>`. For a moving binary, rotate each
+source position into the instantaneous lens frame and pass the
+corresponding array of separations ``s``. For a static binary or triple,
+``s`` is a scalar.
 
 .. code-block:: python
 
@@ -173,29 +199,11 @@ of lenses 1 and 2, whose positions on the real axis are
 
    z_1 = -\frac{q}{1+q}s, \qquad z_2 = \frac{s}{1+q}.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 22 78
-
-   * - Parameter
-     - Meaning
-   * - ``s``
-     - Separation of lenses 1 and 2.
-   * - ``q``
-     - Mass ratio :math:`m_2/m_1`.
-   * - ``rho``
-     - Angular source radius :math:`\theta_*/\theta_E`.
-   * - ``u1``
-     - Linear limb-darkening coefficient.
-   * - ``q3``
-     - Third-lens mass ratio :math:`m_3/m_1`.
-   * - ``s3``
-     - Separation of lenses 1 and 3.
-   * - ``psi``
-     - Angle at lens 1, measured counterclockwise from lens 2 to lens 3 in radians.
-
-For a triple lens, the :ref:`third-lens diagram <third-lens-coordinates>`
-shows where to measure ``s3`` and ``psi``. In the same frame as the binary,
+Here :math:`s` is the projected binary separation and :math:`q=m_2/m_1`.
+For a :ref:`triple lens <third-lens-coordinates>`, ``q3`` is the mass
+ratio :math:`m_3/m_1` and ``s3`` is the separation of lenses 1 and 3.
+The angle ``psi`` is measured at lens 1, counterclockwise from the
+positive real axis in radians. The position of lens 3 is
 
 .. math::
 
@@ -204,7 +212,8 @@ shows where to measure ``s3`` and ``psi``. In the same frame as the binary,
 Use distinct lens positions and positive values of ``rho``, ``s``, ``s3`` and the
 mass ratios. For a point source use :func:`~microjax.point_source.mag_point_source`.
 
-The source brightness follows
+For source radius ``rho`` and linear limb-darkening coefficient ``u1``,
+the surface brightness at distance :math:`r` from the source centre is
 
 .. math::
 

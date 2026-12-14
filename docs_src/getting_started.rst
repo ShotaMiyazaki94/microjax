@@ -1,8 +1,9 @@
 Installation
 ============
 
-The tutorials use the ``develop`` branch and Matplotlib. With Git installed,
-run the following command for CPU calculations.
+The examples use the ``develop`` branch of microJAX and Matplotlib.
+For CPU calculations, install both with the following command
+(requires Git).
 
 .. code-block:: sh
 
@@ -10,19 +11,21 @@ run the following command for CPU calculations.
        git+https://github.com/ShotaMiyazaki94/microjax.git@develop \
        matplotlib
 
-The package is named ``microjaxx`` on pip. In Python, use ``import microjax``.
-For the published release, use ``python -m pip install microjaxx``.
-It may differ from the examples here.
+The PyPI release is available with ``python -m pip install microjaxx``.
+Its API may differ from the ``develop`` branch. Both versions use
+``import microjax`` in Python.
 
 For GPU calculations, follow the
 `JAX installation guide <https://docs.jax.dev/en/latest/installation.html>`_
 for your hardware and select ``backend="gpu"`` as shown in :doc:`working_with_jax`.
 
-Installing from source
-----------------------
+.. _installing-from-source:
 
-To run the :doc:`example scripts <examples/index>` or edit microJAX,
-install a local checkout instead.
+Local installation for the example scripts
+------------------------------------------
+
+The :doc:`example scripts <examples/index>` are in the repository.
+To run them or edit microJAX, install a local checkout.
 
 .. code-block:: sh
 
@@ -33,4 +36,5 @@ install a local checkout instead.
 Run the scripts from this directory. The :doc:`HMC example <inference>`
 lists its additional dependencies.
 
-With either installation, start with :doc:`usage`.
+The code in :doc:`usage` runs with either installation of the
+``develop`` branch.

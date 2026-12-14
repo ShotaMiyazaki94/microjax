@@ -1,10 +1,11 @@
 Binary and triple examples
 ==========================
 
-Run these commands from a :doc:`local checkout <../getting_started>`.
-The :download:`CPU script <../../example/cpu/lightcurve.py>` computes
-the light curve and its :doc:`Jacobian <../autodiff>` together, with
-``u1=0.5`` fixed. Edit ``params`` and ``times`` in ``main()`` to change the event.
+Run the commands from the root of a
+:ref:`local checkout <installing-from-source>`. The
+:download:`CPU script <../../example/cpu/lightcurve.py>` computes
+the magnification and its :doc:`Jacobian <../autodiff>` at fixed
+``u1=0.5``. The inputs are ``params`` and ``times`` in ``main()``.
 
 Binary lens
 -----------
@@ -13,17 +14,22 @@ Binary lens
 
    python example/cpu/lightcurve.py
 
+The Jacobian has 500 rows (epochs) and seven columns in
+:ref:`parameter vector order <lightcurve-vectors>`,
+``t0, tE, u0, q, s, alpha, rho``.
+
 .. figure:: ../../example/cpu/lightcurve.png
    :alt: Binary light curve, lens geometry and seven derivative curves.
    :width: 100%
 
-   In the :doc:`binary tutorial <../usage>`, the source (blue) passes
-   close to the caustic (red). Green curves mark the critical curves
-   and crosses mark the lenses.
+   In the :ref:`static binary example <setting-up-the-event>`, the blue
+   circles show the source disk at successive epochs. The caustic is red,
+   the critical curves are green and the crosses mark the lenses.
 
-Read down the panels at the short feature before the peak. Changing
-``t0`` shifts the feature in time, while changing ``rho`` alters its width
-and height. Each lower panel shows one column of the Jacobian.
+Each lower panel shows one column of the Jacobian. Changing ``t0``
+shifts the light curve in time. The
+:ref:`derivative with respect to the source radius <looking-at-one-derivative>`
+is largest in absolute value during the steep rise before the peak.
 
 Parallax, lens orbital motion and xallarap
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -33,13 +39,13 @@ Parallax, lens orbital motion and xallarap
    python example/cpu/binary_motion.py
 
 .. figure:: ../_static/binary_motion.png
-   :alt: Four light curves and three source tracks with the caustic at each of the three peaks of the full model.
+   :alt: Four light curves and three source trajectories with the caustic at each of the three peaks of the full model.
    :width: 100%
 
-   The :ref:`four light curves <binary-motion-example>` share three
-   source tracks. The parallax track stays fixed when Keplerian lens
-   orbital motion (LOM) is added. The red track includes xallarap.
-   Its three markers locate the source at the peaks of the red curve.
+   Keplerian :ref:`lens orbital motion (LOM) <binary-motion-example>`
+   changes the caustic but leaves the source trajectory unchanged in
+   fixed sky coordinates. The markers on the red trajectory indicate
+   the source positions at the three peaks of the model with xallarap.
 
 The :download:`comparison script <../../example/cpu/binary_motion.py>`
 writes ``results/cpu/example/binary_motion.png``.
@@ -53,10 +59,11 @@ Triple lens
 
    python example/cpu/lightcurve.py --lens triple
 
-The triple model appends ``q3, s3, psi`` to the seven binary parameters.
-Here the third lens is at ``0.85 + 1.2j`` relative to **lens 1**.
-The :ref:`third-lens diagram <third-lens-coordinates>` shows how to
-measure both separations and the angle between them.
+The triple-lens Jacobian has 1,000 rows and ten columns. The last
+three columns correspond to ``q3, s3, psi``.
+The :ref:`position of lens 3 relative to lens 1 <third-lens-coordinates>`
+is :math:`z_3-z_1=0.85+1.2i`. Its modulus gives ``s3`` and its argument
+gives ``psi`` in radians.
 
 .. code-block:: python
 
@@ -95,7 +102,10 @@ With GPU-enabled JAX, the following scripts use the same events and times.
 Saved results
 -------------
 
-The CPU script writes ``lightcurve.png``, ``lightcurve.csv`` and
-``jacobian_forward.npy`` under ``results/cpu/example/`` for the binary
-and its ``triple/`` subdirectory for the triple. Each GPU example has
-its own ``outputs/`` directory.
+The CPU script saves ``lightcurve.png``, ``lightcurve.csv`` (time and
+magnification) and ``jacobian_forward.npy``. The output directories are
+
+* ``results/cpu/example/`` for the binary lens,
+* ``results/cpu/example/triple/`` for the triple lens.
+
+Each GPU example has its own ``outputs/`` directory.

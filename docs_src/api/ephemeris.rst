@@ -3,10 +3,13 @@ Earth ephemerides
 
 .. currentmodule:: microjax.trajectory
 
-For annual parallax, start with :func:`~microjax.earth_observer`
-as in the :ref:`binary example
-<a-moving-binary-with-parallax-and-xallarap>`. The functions below
-let you replace the bundled Earth orbit or inspect its projection.
+The :ref:`binary example <a-moving-binary-with-parallax-and-xallarap>`
+uses :func:`~microjax.earth_observer` with the bundled Earth ephemeris.
+For a custom table, pass a ``HeliocentricEphemeris`` instance as ``eph``.
+
+For annual parallax, ``earth_observer`` and the light-curve functions
+use dates minus 2450000. The lower-level ``EarthOrbitalParallaxProjector`` and
+``earth_orbital_parallax_offsets`` use full Julian dates.
 
 Ephemerides and projection
 --------------------------
