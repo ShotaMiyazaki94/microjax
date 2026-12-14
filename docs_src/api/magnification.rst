@@ -99,8 +99,10 @@ All five models accept :ref:`parallax and xallarap
 * For annual parallax, add ``piEN`` and ``piEE`` to the dictionary and pass
   the result of :func:`~microjax.earth_observer` as ``observer``.
   The observer sets the parallax reference epoch.
-* For xallarap, add ``xi`` and ``period`` to the dictionary. The source and
-  lens orbits use the light curve's ``tref`` (default ``t0``).
+* For xallarap, specify ``xi`` and ``period``. The three angles of a
+  :ref:`circular source orbit <circular-xallarap-parameters>` are
+  ``inclination``, ``phase`` and ``node``. The source and lens orbits
+  use the light curve's ``tref`` (default ``t0``).
 
 When porting a VBMicrolensing fit, convert logarithms to physical
 values and check the :ref:`parameter order and angle <vbm-coordinates>`.

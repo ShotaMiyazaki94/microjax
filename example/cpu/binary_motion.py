@@ -70,7 +70,14 @@ def main():
     moving = dict(sky, w1=0.001, w2=0.002, w3=0.001, szs=0.3, ar=1.1)
     A_lom = curve(moving, times, u1=0.5, observer=observer, tref=tref)
 
-    full = dict(moving, xi=0.012, period=90.0, inclination=0.4, phase=1.1)
+    full = dict(
+        moving,
+        xi=0.012,
+        period=90.0,
+        inclination=0.4,
+        phase=1.1,
+        node=0.0,
+    )
     A_full = curve(full, times, u1=0.5, observer=observer, tref=tref)
 
     days = np.asarray(times - tref)

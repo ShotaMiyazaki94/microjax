@@ -160,9 +160,19 @@ Model parameters
 
 For annual parallax, specify ``times``, ``t0`` and ``tref`` in HJD − 2450000.
 The components of the microlens parallax vector are ``piEN`` (north)
-and ``piEE`` (east). For xallarap, ``xi`` is the semimajor axis of the
-source orbit in units of :math:`\theta_E` and ``period`` is in days.
-See :doc:`api/trajectory` for the orbital parameters.
+and ``piEE`` (east).
+
+For the :ref:`circular source orbit <circular-xallarap-parameters>`,
+``xi`` is the primary's barycentric semimajor axis in units of
+:math:`\theta_E` and ``period`` is in days. The orbit is inclined
+by 0.4 rad to the sky plane. At ``tref`` the orbital phase is
+1.1 rad from the ascending node.
+
+With ``node=0.0``, the ascending node lies along the unperturbed
+source motion (:math:`+\tau`). The angle ``alpha=1.6`` gives the
+direction of this motion relative to the binary axis at ``tref``.
+For fits that report ``xiEN`` and ``xiEE``, see
+:ref:`xallarap vector components <xallarap-vector-components>`.
 
 .. literalinclude:: ../example/cpu/binary_motion.py
    :language: python

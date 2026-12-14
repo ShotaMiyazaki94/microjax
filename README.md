@@ -37,7 +37,9 @@ source track, caustics and lens positions on a Matplotlib axis.
 The [binary motion example](example/cpu/binary_motion.py) compares
 the light curves and geometry for a longer event with annual parallax
 and a Keplerian lens orbit. All binary and triple light curves also
-accept source orbital motion (xallarap) through `xi` and `period`.
+support source orbital motion (xallarap). For a circular source orbit,
+specify `xi` and `period`. The angles `inclination`, `phase` and `node`
+default to zero.
 For known source positions, use `mj.mag_binary` or `mj.mag_triple`.
 
 ## License

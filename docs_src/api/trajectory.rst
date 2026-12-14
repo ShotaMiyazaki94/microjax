@@ -56,20 +56,73 @@ components of :math:`\boldsymbol{\pi}_E`, respectively.
    sky = dict(parameters, piEN=0.15, piEE=0.22)
    A = curve(sky, times, u1=0.5, observer=observer, tref=tref)
 
-For xallarap, add the source's barycentric semimajor axis ``xi``
-in Einstein radii and its ``period`` in days. By default the orbit
-is circular and face-on. The optional angles ``inclination``, ``phase``,
-``node`` and ``omega`` are in radians. Set ``ecc`` for an eccentric
-orbit. See :func:`xallarap_offsets` for the angle conventions.
+.. _circular-xallarap-parameters:
+
+.. list-table:: Xallarap parameters for a circular source orbit
+   :header-rows: 1
+   :widths: 24 76
+
+   * - Parameter
+     - Definition
+   * - ``xi``
+     - Semimajor axis of the primary's orbit about the source barycentre
+       in units of :math:`\theta_E`.
+   * - ``period``
+     - Orbital period in days.
+   * - ``inclination``
+     - Inclination to the sky plane. Zero is face-on.
+   * - ``phase``
+     - Orbital phase at ``tref``, measured from the ascending node in
+       the orbital plane.
+   * - ``node``
+     - Angle of the ascending node in the trajectory frame, measured
+       from :math:`+\tau` towards :math:`+\beta`.
+
+Only ``xi`` and ``period`` are required. The three angles are in
+radians and default to zero. For an eccentric orbit, add ``ecc``
+and the argument of periastron ``omega`` in radians. In this case
+``phase`` is the mean anomaly at ``tref``. See :func:`xallarap_offsets`.
 
 .. code-block:: python
 
-   source = dict(xi=0.012, period=90.0, inclination=0.4, phase=1.1)
+   source = dict(xi=0.012, period=90.0, inclination=0.4, phase=1.1, node=0.0)
    both = dict(sky, **source)
    A_both = curve(both, times, u1=0.5, observer=observer, tref=tref)
 
    # The same source orbit without annual parallax
    A_xal = curve(dict(parameters, **source), times, u1=0.5, tref=tref)
+
+.. _xallarap-vector-components:
+
+Xallarap vector components
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For a fit that reports the north and east components ``xiEN`` and
+``xiEE``, use the magnitude of the xallarap vector for ``xi``,
+
+.. math::
+
+   \texttt{xi} = \xi_{\rm E}
+   = \sqrt{\xi_{\rm E,N}^2 + \xi_{\rm E,E}^2}.
+
+For nonzero ``xi``, ``atan2(xiEE, xiEN)`` gives the position angle
+of that vector east of north. Its physical meaning depends on the
+convention. In `Sumi et al. (2016, Section 4.3)
+<https://arxiv.org/pdf/1512.00134#page=12>`_ the vector points along
+the lens–source relative motion, so its components alone do not
+determine the ascending node.
+
+To obtain ``node``, project the direction of the ascending node onto
+the :doc:`trajectory axes <../coordinates>`. If the resulting
+components are :math:`n_\tau` and :math:`n_\beta`, then
+
+.. math::
+
+   \texttt{node} = \operatorname{atan2}(n_\beta,n_\tau).
+
+In the example above :math:`(n_\tau,n_\beta)=(1,0)`, so ``node=0.0``.
+Pass ``xi`` and ``node`` to the light-curve function. The keys
+``xiEN`` and ``xiEE`` are not accepted.
 
 .. _fitting-motion-parameters:
 
@@ -88,6 +141,7 @@ For derivatives by name, differentiate the full dictionary.
    jac = jax.jacfwd(curve)(both, times, u1=0.5, observer=observer, tref=tref)
    dA_dpiEN = jac["piEN"]
    dA_dxi = jac["xi"]
+   dA_dnode = jac["node"]
 
 For a fit with five free parameters, ``model(x)`` updates only the entries
 listed in ``free``. All other parameters retain their values in ``both``.
