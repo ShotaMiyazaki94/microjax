@@ -1,4 +1,4 @@
-"""Compare a static binary, annual parallax and Keplerian lens motion."""
+"""Compare annual parallax, Keplerian lens motion and xallarap in one binary event."""
 
 from pathlib import Path
 
@@ -9,34 +9,50 @@ import numpy as np
 
 import microjax as mj
 
+STATIC = "#515b67"
+PARALLAX = "#087e98"
+XALLARAP = "#942942"
 
-def plot_geometry(ax, geometry, index, color):
-    """Show the full track and enlarge its approach to the upper cusp."""
-    inset = ax.inset_axes([0.62, 0.657, 0.355, 0.32])
-    peak = geometry.source[index]
-    for panel in (ax, inset):
-        geometry.plot(panel, color=color)
-        panel.plot(peak.real, peak.imag, "o", color=color, mec="white", ms=6)
 
-    # Put an arrow on the incoming part of the track, clear of the caustic.
-    track = geometry.source
-    start, end = track[len(track) // 40], track[len(track) // 12]
-    ax.annotate(
+def plot_peaks(ax, plane, days, magnification, peaks, snapshots):
+    """Match each peak to the source and caustic at that time in fixed sky axes."""
+    track = np.asarray(snapshots[0].source)
+    plane.plot(track.real, track.imag, color=XALLARAP, lw=1.8, label="Parallax + xallarap")
+
+    # Mark the direction of motion on the incoming track.
+    start, end = track[np.searchsorted(days, [-57, -47])]
+    plane.annotate(
         "",
         xy=(end.real, end.imag),
         xytext=(start.real, start.imag),
-        arrowprops=dict(arrowstyle="-|>", color=color, lw=1.6, mutation_scale=13),
+        arrowprops=dict(arrowstyle="-|>", color=XALLARAP, lw=1.6, mutation_scale=14),
     )
-    ax.set(xlim=(-0.63, 1.15), ylim=(-0.9, 1.08), yticks=[-0.5, 0, 0.5, 1], xlabel=r"$x$ ($\theta_{\rm E}$)")
-    ax.tick_params(labelsize=9)
-    inset.set(xlim=(-0.385, -0.165), ylim=(0.24, 0.46), xticks=[], yticks=[])
-    for spine in inset.spines.values():
-        spine.set_color("#98a3ad")
-    ax.indicate_inset_zoom(inset, edgecolor="#768595", lw=0.8)
+
+    styles = [("#2768a1", "--", "o"), ("#334356", "-", "s"), ("#79559c", ":", "^")]
+    for i, geom, (color, style, marker) in zip(peaks, snapshots, styles):
+        c = geom.caustics
+        plane.plot(c.real.T, c.imag.T, style, color=color, lw=1.35)
+        w = track[i]
+        dot = dict(marker=marker, color=color, mec="white", ms=7.5, zorder=4)
+        ax.plot(days[i], magnification[i], **dot)
+        plane.plot(w.real, w.imag, **dot)
+
+        # Label the caustic line style beside the matching source position.
+        plane.plot([-0.81, -0.68], [w.imag, w.imag], style, color=color, lw=1.5)
+        plane.text(-0.40, w.imag, f"${days[i]:+.1f}$ d", color=color, ha="right", va="center", fontsize=11)
+
+    plane.set(
+        aspect="equal",
+        xlim=(-0.89, 0.82),
+        ylim=(-0.87, 1.055),
+        xlabel=r"$x$ ($\theta_{\rm E}$)",
+        ylabel=r"$y$ ($\theta_{\rm E}$)",
+    )
+    plane.legend(loc="upper right", title="Source tracks", frameon=False)
 
 
 def main():
-    """Plot the three predictions at the same epochs without refitting."""
+    """Add one effect at a time, keeping all shared parameters fixed."""
     jax.config.update("jax_enable_x64", True)
     plt.switch_backend("Agg")
 
@@ -49,42 +65,40 @@ def main():
     sky = dict(base, piEN=0.15, piEE=0.22)
     A_parallax = mj.binary_lightcurve(sky, times, u1=0.5, observer=observer)
 
+    curve = mj.keplerian_binary_lightcurve
     moving = dict(sky, w1=0.001, w2=0.002, w3=0.001, szs=0.3, ar=1.1)
-    A_lom = mj.keplerian_binary_lightcurve(
-        moving,
-        times,
-        u1=0.5,
-        observer=observer,
-        tref=tref,
-    )
+    A_lom = curve(moving, times, u1=0.5, observer=observer, tref=tref)
+
+    full = dict(moving, xi=0.012, period=90.0, inclination=0.4, phase=1.1)
+    A_full = curve(full, times, u1=0.5, observer=observer, tref=tref)
 
     days = np.asarray(times - tref)
-    fig = plt.figure(figsize=(8.2, 6.95), layout="constrained")
-    grid = fig.add_gridspec(2, 3, height_ratios=[1.08, 1], hspace=0.10)
-    ax = fig.add_subplot(grid[0, :])
+    fig, (ax, plane) = plt.subplots(
+        2, 1, figsize=(8.4, 9.2), layout="constrained", gridspec_kw=dict(height_ratios=[1, 1.86], hspace=0.08)
+    )
     models = [
-        ("Static", "#515b67", "--", A_static, mj.binary_lightcurve, base, None),
-        ("Parallax", "#087e98", "-.", A_parallax, mj.binary_lightcurve, sky, observer),
-        ("Parallax + LOM", "#942942", "-", A_lom, mj.keplerian_binary_lightcurve, moving, observer),
+        ("Static", STATIC, "--", A_static),
+        ("Parallax", PARALLAX, "-.", A_parallax),
+        ("Parallax + LOM", "#b87329", ":", A_lom),
+        ("Parallax + LOM + xallarap", XALLARAP, "-", A_full),
     ]
-    for col, (label, color, style, A, curve, params, site) in enumerate(models):
-        # For this event the last peak of each model falls after day 20.
-        i = np.argmax(np.where(days > 20, A, -np.inf))
-        ax.plot(days, A, style, color=color, lw=1.7, label=label)
-        ax.plot(days[i], A[i], "o", color=color, mec="white", ms=7, zorder=5)
-
-        geometry = curve.geometry(params, times, observer=site, tref=tref, epoch=times[i])
-        plane = fig.add_subplot(grid[1, col])
-        plot_geometry(plane, geometry, i, color)
-        plane.set_title(f"{label}   +{days[i]:.1f} d", fontsize=11, color=color)
-        if col == 0:
-            plane.set_ylabel(r"$y$ ($\theta_{\rm E}$)")
-        else:
-            plane.tick_params(labelleft=False)
-
-    ax.set(xlabel="Days from the reference epoch", ylabel="Magnification", xlim=(-80, 80))
+    for label, color, style, A in models:
+        ax.plot(days, A, style, color=color, lw=1.8, label=label)
+    ax.set(xlabel=r"Days from $t_{\rm ref}$", ylabel="Magnification", xlim=(-80, 80))
     ax.spines[["top", "right"]].set_visible(False)
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncol=3, frameon=False)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncol=4, frameon=False, columnspacing=1.15)
+
+    # In fixed sky axes, the two models with parallax but no xallarap share a track.
+    static = mj.binary_lightcurve.geometry(base, times).source
+    parallax = mj.binary_lightcurve.geometry(sky, times, observer=observer).source
+    plane.plot(static.real, static.imag, "--", color=STATIC, lw=1.8, label="Static")
+    plane.plot(parallax.real, parallax.imag, "-.", color=PARALLAX, lw=1.8, label="Parallax")
+
+    # The three local maxima of the full model on this observing grid.
+    A = np.asarray(A_full)
+    peaks = np.flatnonzero((A[1:-1] > A[:-2]) & (A[1:-1] > A[2:])) + 1
+    snapshots = [curve.geometry(full, times, observer=observer, tref=tref, epoch=times[i]) for i in peaks]
+    plot_peaks(ax, plane, days, A, peaks, snapshots)
 
     output = Path(__file__).resolve().parents[2] / "results" / "cpu" / "example"
     output.mkdir(parents=True, exist_ok=True)

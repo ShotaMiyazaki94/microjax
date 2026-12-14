@@ -105,7 +105,7 @@ does not enter the geometry. No magnification integral is evaluated.
 
 For a moving binary, ``epoch`` selects one lens configuration and
 defaults to ``tref``. The source track covers all observation times.
-The :ref:`three-model comparison <binary-motion-example>` uses the
+The :ref:`binary motion example <binary-motion-example>` uses the
 same fixed axes for every snapshot. The positive :math:`x` axis points
 from lens 1 to lens 2 at ``tref``. The solver rotates the source into
 the :ref:`instantaneous lens frame <rotating-lens-coordinates>`,

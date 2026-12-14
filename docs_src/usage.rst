@@ -114,42 +114,39 @@ pair of fluxes to each one.
 
 .. _binary-motion-example:
 
-Annual parallax and lens orbital motion
----------------------------------------
+Parallax, lens orbital motion and xallarap
+------------------------------------------
 
-In a longer event, Earth's motion can bend the apparent source
-track and the lens orbit can shift the caustics. For a second binary
-with an Einstein time of 100 days, we add one effect at a time.
+For a longer event with ``tE = 100`` days, add one effect at a time.
+Annual parallax bends the apparent source track as Earth moves.
+Keplerian lens orbital motion (LOM) rotates and reshapes the caustic.
+Xallarap adds the orbital motion of the source itself.
 
-Annual parallax depends on Earth's position on each observing date.
-Here ``times``, ``t0`` and ``tref`` are in HJD − 2450000. The plot shows
-days relative to ``tref = 8400.0``, so day zero is HJD 2458400.
+Why do **four light curves** give **three source tracks**? In fixed
+sky coordinates, the source follows the same path for Parallax and
+Parallax + LOM. Only the lens configuration changes between them.
 
 .. figure:: _static/binary_motion.png
    :width: 100%
-   :alt: The late peaks of three light curves are matched to their source positions in three panels below. Insets enlarge the upper left cusp of each caustic.
+   :alt: Four light curves above three source tracks. The peaks of the red curve match the source positions and caustics at days −36.8, +0.8 and +30.6.
 
-   Each dot on the light curve marks the source position shown below.
-   The right peak falls near day 39 for the static binary. Annual
-   parallax broadens the peak and shifts it to day 37. Adding
-   Keplerian lens orbital motion (LOM) sharpens it near day 32.
+   Follow the red curve from left to right and the red track from
+   bottom to top. The circle, square and triangle mark the same three
+   peaks. Each line sample beside a date identifies the caustic at
+   that peak. The symbols mark source centres.
 
-Read the lower panels from left to right. The arrows show the
-direction of motion and the crosses locate the lenses. The insets
-enlarge the same patch of sky around the upper left cusp.
+The source passes close to three cusps in succession. To isolate
+xallarap, compare the dotted orange curve with the solid red curve.
+The lens orbit is identical in both. The source's 90-day orbit
+brings it closer to the lower and upper cusps in this example,
+raising both outer peaks. The middle peak barely changes because
+the source tracks share the same position and velocity at day zero.
 
-* **Static to parallax.** The caustic stays fixed. Annual parallax
-  bends the source track away from the cusp.
-* **Parallax to parallax + LOM.** The apparent track stays the same.
-  The binary turns and its separation changes, moving the cusp.
-  The right panel shows the caustic at the marked epoch only.
-
-The source passes outside the caustic in each model. The dots mark
-source centres and exaggerate the source size.
-
-Here ``tref`` is the reference date for both annual parallax and the
-lens orbit. The binary axis at that date defines the fixed
-:math:`x` axis in all three panels.
+Annual parallax requires observing dates. Give ``times``, ``t0`` and
+``tref`` in HJD − 2450000. Here day zero is HJD 2458400. We use
+that date for parallax and both orbits. For xallarap, ``xi`` is the
+source's orbital semimajor axis in Einstein radii and ``period``
+is in days.
 
 .. literalinclude:: ../example/cpu/binary_motion.py
    :language: python
@@ -157,22 +154,37 @@ lens orbit. The binary axis at that date defines the fixed
    :end-before: days = np.asarray
    :dedent: 4
 
-To draw the caustic 32.2 days later, set ``epoch=tref + 32.2``.
-Changing ``epoch`` updates the lens positions and caustic while
-keeping the full source track.
+Use :ref:`the geometry <light-curve-geometry>` to draw each distinct
+track once. The positive :math:`x` axis points from lens 1 to lens 2
+at ``tref``. Changing ``epoch`` selects the caustic at each peak
+of ``A_full`` while keeping the source track fixed.
 
 .. code-block:: python
 
    import matplotlib.pyplot as plt
 
-   geom = mj.keplerian_binary_lightcurve.geometry(
-       moving, times, observer=observer, tref=tref, epoch=tref + 32.2
-   )
+   geometry = mj.binary_lightcurve.geometry
+   static = geometry(base, times).source
+   parallax = geometry(sky, times, observer=observer).source
+
+   peak_times = tref + jnp.array([-36.8, 0.8, 30.6])
+   snapshots = [
+       curve.geometry(full, times, observer=observer, tref=tref, epoch=t)
+       for t in peak_times
+   ]
+   with_xallarap = snapshots[0].source
+
    fig, ax = plt.subplots()
-   geom.plot(ax)
+   ax.plot(static.real, static.imag, "--", color="#515b67")
+   ax.plot(parallax.real, parallax.imag, "-.", color="#087e98")
+   ax.plot(with_xallarap.real, with_xallarap.imag, color="#942942")
+   for snapshot, style in zip(snapshots, ("--", "-", ":")):
+       c = snapshot.caustics
+       ax.plot(c.real.T, c.imag.T, style, color="#24374a")
+   ax.set_aspect("equal")
    plt.show()
 
 The :download:`complete script <../example/cpu/binary_motion.py>`
-plots all three curves and their :ref:`geometries <light-curve-geometry>`.
-To add motion of the source itself, see
-:ref:`parallax and xallarap <a-moving-binary-with-parallax-and-xallarap>`.
+finds the peaks on the observing grid and marks them in both panels.
+See :ref:`fitting-motion-parameters` to vary the parallax and source
+orbit in a fit.

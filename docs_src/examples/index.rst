@@ -25,21 +25,21 @@ Read down the panels at the short feature before the peak. Changing
 ``t0`` shifts the feature in time, while changing ``rho`` alters its width
 and height. Each lower panel shows one column of the Jacobian.
 
-Parallax and lens orbital motion
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Parallax, lens orbital motion and xallarap
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: sh
 
    python example/cpu/binary_motion.py
 
 .. figure:: ../_static/binary_motion.png
-   :alt: Three light curves above their source tracks and caustics. The upper left cusp is enlarged in each panel.
+   :alt: Four light curves and three source tracks with the caustic at each of the three peaks of the full model.
    :width: 100%
 
-   The :ref:`three models <binary-motion-example>` share the same
-   geometry at day zero. Each panel shows the source track and the
-   caustic at the marked late peak. The last two tracks coincide,
-   while lens orbital motion (LOM) changes the caustic.
+   The :ref:`four light curves <binary-motion-example>` share three
+   source tracks. The parallax track stays fixed when Keplerian lens
+   orbital motion (LOM) is added. The red track includes xallarap.
+   Its three markers locate the source at the peaks of the red curve.
 
 The :download:`comparison script <../../example/cpu/binary_motion.py>`
 writes ``results/cpu/example/binary_motion.png``.
