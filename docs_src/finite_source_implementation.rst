@@ -153,19 +153,66 @@ preserves segments that straddle the origin. In the
 left arc on the negative half of the line. A midpoint test rejects
 segments that map outside the disk when roots nearly coincide.
 
+.. _cpu-polar-tangencies:
+
+Tangent rays
+~~~~~~~~~~~~
+
+Let :math:`Z_j` be the image position on one track at source limb
+angle :math:`\phi_j=2\pi j/112`. In ``polar_tangency.py``,
+``angular_candidates`` computes the signed angular steps on either
+side of :math:`Z_j`,
+
+.. math::
+
+   \Delta\theta_-=\arg(Z_j\overline{Z_{j-1}}), \qquad
+   \Delta\theta_+=\arg(Z_{j+1}\overline{Z_j}).
+
+These products avoid a spurious :math:`2\pi` jump when the image
+angle wraps. A change of sign or a zero step marks a candidate
+extremum (:math:`\Delta\theta_-\Delta\theta_+\leq 0`). The solver
+also selects the ends of physical image tracks.
+
+Starting at :math:`(r,\theta)=(|Z_j|,\arg Z_j)`, the solver takes
+six damped Newton steps for the :ref:`tangency conditions
+<cpu-angular-limits>`. It divides both :math:`H` and
+:math:`\partial H/\partial r` by :math:`\rho^2`. It accepts a
+solution if both scaled residuals are finite and at most
+:math:`10^{-7}` in absolute value, :math:`r>0` and the angle differs
+from the starting angle by at most 0.35 rad.
+
+If the Newton solve fails, the solver uses a three-point parabolic
+fit to :math:`\theta(\phi)` on the same track. At a track end or
+across a change in image count, it retains the sampled angle.
+The solver sets the ``ANGULAR_MOMENT_SUPPORT`` :ref:`warning
+<cpu-status>` for a failed solve unless three finite samples
+bracket the extremum on a continuous track. Both steps must then
+satisfy :math:`|\Delta\theta|\leq 0.5` rad and
+:math:`|\Delta Z|\leq (1+|Z_j|)/2`.
+
 Finding occupied intervals
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-At a tangent ray, the boundary function from
-:ref:`step 4 <cpu-fixed-angle>` satisfies :math:`H_\theta=0` and
-:math:`\partial H_\theta/\partial r=0`. At a fold, ``support_events.py``
-uses changes in image count to locate the extra pair. It also checks
-rejected roots for pairs that appear and disappear between limb samples.
+At a :ref:`fold crossing <finite-source-fold>`, two images meet on
+the critical curve. The solver locates this point separately from
+the tangent rays by solving
 
-The tangent and fold coordinates partition the outer integral.
-Both ``polar.py`` and ``cartesian.py`` retain intervals containing a
-traced image point, even if a central cut would miss a thin image.
-They test the remaining intervals with a cut through the middle.
+.. math::
+
+   |\mathcal L(z_f)-w_c|^2=\rho^2, \qquad \det D\mathcal L(z_f)=0.
+
+In ``support_events.py``, the ends of the extra image tracks give
+the initial positions when the image count changes. The solver also
+uses rejected roots with small residuals to search for crossings
+between consecutive limb samples.
+
+In ``polar.py``, the solver sorts the tangent angles, the angles
+:math:`\arg z_f` and the quadrant boundaries, then removes duplicate
+angles. Each pair of successive angles defines an integration
+interval. Both ``polar.py`` and ``cartesian.py`` retain intervals
+containing a traced image point, even if a central cut would miss a
+thin image. They test the remaining intervals with a cut through
+the middle.
 
 .. _cpu-quadrature-nodes:
 

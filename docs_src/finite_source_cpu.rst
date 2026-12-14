@@ -122,10 +122,9 @@ five images. A change in image count helps locate
 3. Select the integration coordinates
 -------------------------------------
 
-The solver uses the sampled image positions to choose parallel
-lines or radial rays as integration cuts. It finds the intersections
-of each cut with the image boundaries without constructing a closed
-contour for each image.
+The solver uses the sampled image positions to choose between
+parallel lines and radial rays. On each cut it finds the segments
+that lie inside the images.
 
 * **Cartesian cut (left).** At fixed :math:`x`, solve for the
   values of :math:`y` that map to the source limb.
@@ -153,27 +152,23 @@ The solver selects polar rays, which cross the width of the arc.
 4. Find the integration limits
 ------------------------------
 
+The solver estimates the angular limits of each arc from the
+112 limb samples in step 2. After refinement, the
+:ref:`outer quadrature <cpu-quadrature-panels>` selects the ray
+angles :math:`\theta` within each interval.
+
+.. _cpu-angular-limits:
+
 Angular limits of the arc
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The tips of the left arc fall between sampled limb points. Near each
-tip, the solver finds the tangent ray where entry and exit coincide,
-at :math:`175.55^\circ` and :math:`225.88^\circ`.
+As the source limb angle :math:`\phi` increases, the solver looks
+for local minima and maxima of :math:`\theta=\arg z` along each
+image track. The tips of the left arc lie between successive limb
+samples. At each tip a ray from the origin is tangent to the image
+boundary.
 
-Tangent rays from all images, quadrant boundaries and fold crossings
-divide the angular range into intervals. An interval is occupied if
-it contains a sampled image point or if its central ray intersects an
-image. The left arc spans two intervals, separated at
-:math:`180^\circ`.
-
-.. _cpu-fixed-angle:
-
-Intersections on one ray
-~~~~~~~~~~~~~~~~~~~~~~~~
-
-The :math:`200^\circ` ray in the figure lies between two of the rays
-sampled in step 5. At fixed :math:`\theta` in the image plane, the
-corresponding source position is
+On a ray at angle :math:`\theta`, the lens equation gives
 
 .. math::
 
@@ -181,17 +176,61 @@ corresponding source position is
      = r e^{i\theta} -
        \sum_{j=1}^N\frac{\epsilon_j}{r e^{-i\theta}-\bar z_j}.
 
-The source limb angle :math:`\phi` at each intersection is unknown.
-Taking the squared modulus of
-:math:`w_\theta(r)-w_c=\rho e^{i\phi}` eliminates :math:`\phi`,
-leaving :ref:`one real equation <cpu-boundary-roots>` for :math:`r`,
+At a boundary crossing, :math:`w_\theta(r)-w_c=\rho e^{i\phi}`.
+Taking the squared modulus eliminates the unknown :math:`\phi`.
+The boundary is therefore given by
 
 .. math::
 
-   H_\theta(r)=|w_\theta(r)-w_c|^2-\rho^2=0.
+   H(r,\theta) = |w_\theta(r)-w_c|^2-\rho^2 = 0.
 
-Where :math:`H_\theta(r)<0` the ray maps inside the star. The
-:math:`200^\circ` ray enters the arc at :math:`r_{\rm in}\simeq 1.044`
+On a tangent ray the entry and exit radii coincide, giving a double
+root in :math:`r`. Starting from the sampled image position at each
+candidate extremum, the solver uses
+:ref:`Newton's method <cpu-polar-tangencies>` to solve the two
+equations for :math:`r` and :math:`\theta`,
+
+.. math::
+
+   H(r,\theta)=0, \qquad \frac{\partial H}{\partial r}(r,\theta)=0.
+
+.. list-table:: Angular limits of the left arc on day −0.6
+   :header-rows: 1
+
+   * - Limit
+     - From the limb samples
+     - After Newton refinement
+   * - Minimum
+     - :math:`175.5557^\circ`
+     - :math:`175.5528^\circ`
+   * - Maximum
+     - :math:`225.8821^\circ`
+     - :math:`225.8833^\circ`
+
+The solver divides the angular range at the tangent rays of all
+images and at the quadrant boundaries. The left arc therefore spans
+two intervals separated at :math:`180^\circ`. At a
+:ref:`fold crossing <finite-source-fold>`, the ray through the
+intersection of the image boundary and the critical curve gives
+an additional division.
+
+An interval contributes if it contains a sampled image point or
+if its central ray intersects an image.
+
+.. _cpu-fixed-angle:
+
+Intersections on one ray
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+At fixed :math:`\theta`, the :ref:`real roots <cpu-boundary-roots>`
+of :math:`H(r,\theta)=0` give the boundary crossings along the ray.
+The solver pairs these crossings and integrates over the segments
+where :math:`H(r,\theta)<0`. Since each ray gives its own radial
+limits, the solver can sum the flux without matching segments on
+adjacent rays or joining the image tracks into closed contours.
+
+The example ray at :math:`\theta=200^\circ` lies between two
+quadrature rays. It enters the arc at :math:`r_{\rm in}\simeq 1.044`
 and leaves it at :math:`r_{\rm out}\simeq 1.091`.
 
 .. _finite-source-segments:
@@ -304,8 +343,10 @@ total lensed flux.
    :alt: As angle varies, the arc's entry and exit radii meet at its two ends. The shaded area under the limb-darkened flux per radian is the light from this arc. Ticks mark angles sampled by the integrator.
    :width: 100%
 
-   The dotted line marks the :math:`200^\circ` cut. The dashed curve
-   gives area per radian and the solid curve gives flux per radian
+   The dotted line marks the example cut at :math:`200^\circ`.
+   The nearest quadrature rays are at :math:`198.54^\circ` and
+   :math:`201.25^\circ` (blue ticks). The dashed curve gives area
+   per radian and the solid curve gives flux per radian
    for :math:`u_1=0.5` and :math:`I_c=1`. The shaded area, integrated
    in radians, is the light from the left arc.
 
