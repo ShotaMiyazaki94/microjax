@@ -1,10 +1,9 @@
-"""Numerically stable binary-lens polynomial coefficients.
+"""Build a binary image polynomial that resolves images close to the secondary.
 
-The coefficient factorization follows Equation 6 of Wang, Wang & Dong
-(2025, ApJS 276, 40), expressed in microJAX's public binary centre-of-mass
-frame. Terms whose true scale is the secondary mass fraction remain explicitly
-proportional to that fraction instead of being formed by subtracting
-order-unity quantities.
+Shifting the origin to the secondary keeps small terms proportional to
+its mass fraction explicit. This avoids subtracting nearly equal terms
+at low mass ratios. The factorization follows equation 6 of Wang, Wang
+& Dong (2025, ApJS 276, 40).
 """
 
 from __future__ import annotations
@@ -29,7 +28,14 @@ def binary_quintic_coefficients(
     s: float | Array,
     q: float | Array,
 ) -> BinaryQuintic:
-    """Construct q-aware binary-lens quintic coefficients."""
+    """Return the quintic in coordinates centred on the secondary lens.
+
+    ``w`` is the complex source position relative to the binary centre of mass.
+    For separation ``s`` and mass ratio ``q = m2/m1``, the secondary lies at
+    ``image_shift = s/(1+q)``. The final axis of ``coefficients`` runs from
+    degree five to zero. Add ``image_shift`` to each root before checking
+    the lens equation in the original frame.
+    """
 
     w = jnp.asarray(w)
     real_dtype = w.real.dtype

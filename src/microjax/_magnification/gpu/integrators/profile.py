@@ -1,13 +1,18 @@
-"""Boundary integration for radial and linear limb-darkening profiles."""
+"""Compute finite-source magnification for a radial brightness profile.
+
+On each image-plane ring, the boundary roots select the illuminated arcs.
+The lens equation gives the source radius at each quadrature node along
+an arc. A second integral over ring radius gives the lensed flux.
+"""
 
 from typing import Callable, Optional, Union
 
 import jax.numpy as jnp
 from jax import lax
 
-from microjax.lens_geometry import triple_lens_geometry
+from microjax.lens_geometry import binary_geometry, triple_lens_geometry
+
 from ..geometry.limb import calc_source_limb
-from ...geometry import binary_geometry
 from ..geometry.mapping import distance_from_source
 from ..geometry.topology import (
     RADIAL_CAPACITY,
@@ -33,23 +38,23 @@ from ..roots.angular import (
     angular_intervals_triple_roots,
 )
 from ..roots.level_set import binary_level_set, triple_level_set
+from .cartesian import cartesian_limb_dark_from_trace
 from .charts import (
     _owned_angular_intervals,
     _planetary_mixed_topology,
     _triple_compact_mixed_topology,
 )
-from .cartesian import cartesian_limb_dark_from_trace
 from .common import (
+    SEQUENTIAL_RADIAL_CHUNK_SIZE,
     Array,
     BoundaryMagnificationResult,
-    SEQUENTIAL_RADIAL_CHUNK_SIZE,
     integration_dtypes,
     unwrap_boundary_result,
 )
 
 
 def _binary_profile_limb_count(n_limb: int, deep_topology_sampling: bool) -> int:
-    """Keep topology density independent of the angular root iteration budget."""
+    """Double or quadruple the number of limb intervals, retaining both endpoints."""
 
     return 4 * n_limb - 3 if deep_topology_sampling else 2 * n_limb - 1
 
@@ -63,7 +68,7 @@ def mag_radial_profile_boundary(
     s: float,
     q: float,
     q3: Optional[float] = None,
-    r3: Optional[float] = None,
+    s3: Optional[float] = None,
     psi: Optional[float] = None,
     nlenses: int = 2,
     Nlimb: int = 500,
@@ -89,16 +94,22 @@ def mag_radial_profile_boundary(
     _compact_local_chart: bool = False,
     _radial_interval_capacity: int = RADIAL_INTERVAL_CAPACITY,
 ) -> Union[Array, BoundaryMagnificationResult]:
-    """Integrate an axisymmetric profile over boundary-root intervals.
+    """Integrate an axisymmetric source behind a binary or triple lens.
 
-    radial_intensity(d / rho) is evaluated directly in each image interval;
-    intensity_flux is its positive unlensed disk flux. Binary calls support
-    adaptive/fixed radial strategies. Optional binary planetary and generic
-    triple compact-image charts retain one fixed-shape integration graph.
-    ``deep_topology_sampling`` increases only the source-limb support trace;
-    it is independent of the angular root solver selected by ``robust_roots``.
+    ``w_center`` is relative to the centre of mass of the first two lenses.
+    For a triple lens, measure ``s3`` and ``psi`` from lens 1.
+    ``radial_intensity(x)`` gives brightness at distance ``x`` in source radii.
+    Supply its positive integral over the unit disk as ``intensity_flux``.
+    Magnification is the lensed flux divided by ``rho**2 * intensity_flux``.
 
-    With return_info=True, return magnification, error, and status bits.
+    For binary lenses, ``certify_topology`` compares the full limb trace
+    with a trace using alternate points. ``deep_topology_sampling`` changes
+    the trace density independently of the angular root solver. Local
+    charts require a single fixed radial pass. The Cartesian option also
+    requires a linear limb-darkening coefficient.
+
+    Set ``return_info`` for the error estimate and status bits. Otherwise
+    a failed boundary, topology, or tolerance check returns ``NaN``.
     """
 
     if radial_strategy not in ("adaptive", "fixed"):
@@ -138,27 +149,16 @@ def mag_radial_profile_boundary(
     if nlenses == 2:
         binary_lens = binary_geometry(s, q)
         a, e1, shifted = binary_lens.a, binary_lens.e1, binary_lens.shifted
-        lens_params = {"q": q, "s": s, "a": a, "e1": e1}
         lens_margin_parameters = None
         binary_margin_parameters = (shifted, a, e1) if jacobian_radial_margin else None
     elif nlenses == 3:
-        triple_params = {"q3": q3, "r3": r3, "psi": psi}
+        triple_params = {"q3": q3, "s3": s3, "psi": psi}
         missing = [name for name, value in triple_params.items() if value is None]
         if missing:
             raise ValueError("missing triple-lens parameters: " + ", ".join(missing))
-        geometry = triple_lens_geometry(s, q, q3, r3, psi)
+        geometry = triple_lens_geometry(s, q, **triple_params)
         a, e1, e2 = geometry.a, geometry.e1, geometry.e2
         shifted = geometry.shifted
-        lens_params = {
-            "s": s,
-            "q": q,
-            "q3": q3,
-            "r3": r3,
-            "psi": psi,
-            "a": a,
-            "e1": e1,
-            "e2": e2,
-        }
         binary_margin_parameters = None
         lens_margin_parameters = (
             (
@@ -178,7 +178,7 @@ def mag_radial_profile_boundary(
     if nlenses == 2:
         nested_limb_count = _binary_profile_limb_count(Nlimb, deep_topology_sampling)
         nested_image_limb, nested_mask_limb = calc_source_limb(
-            w_center, rho, nested_limb_count, nlenses=2, **lens_params
+            w_center, rho, nested_limb_count, nlenses=2, s=s, q=q
         )
         if _planetary_cartesian_chart:
             cartesian = cartesian_limb_dark_from_trace(
@@ -201,7 +201,7 @@ def mag_radial_profile_boundary(
             mask_limb = nested_mask_limb[:, ::2]
     else:
         image_limb, mask_limb = calc_source_limb(
-            w_center, rho, Nlimb, nlenses=nlenses, **lens_params
+            w_center, rho, Nlimb, nlenses=3, s=s, q=q, **triple_params
         )
     if nlenses == 2:
         origin_inside = (
@@ -222,10 +222,7 @@ def mag_radial_profile_boundary(
                 w_center_shifted,
                 rho,
                 shifted,
-                a=a,
-                e1=e1,
-                e2=e2,
-                r3_complex=geometry.r3_complex,
+                **geometry.midpoint_params,
             )
             <= 0.0
         )
@@ -241,11 +238,8 @@ def mag_radial_profile_boundary(
                 w_center_shifted=w_center_shifted,
                 origin_inside=origin_inside,
                 shifted=shifted,
-                a=a,
-                e1=e1,
-                e2=e2,
-                r3_complex=geometry.r3_complex,
                 lens_margin_parameters=lens_margin_parameters,
+                **geometry.midpoint_params,
             )
             topology = charted.topology
             interval_parameters = charted.interval_parameters
@@ -294,15 +288,12 @@ def mag_radial_profile_boundary(
     e1_grid = jnp.asarray(e1, dtype=real_dtype)
     if nlenses == 3:
         e2_grid = jnp.asarray(e2, dtype=real_dtype)
-        r3_grid = jnp.asarray(r3, dtype=real_dtype)
-        psi_grid = jnp.asarray(psi, dtype=real_dtype)
         r3_complex_grid = jnp.asarray(geometry.r3_complex, dtype=complex_dtype)
     w_center_shifted_grid = jnp.asarray(w_center_shifted, dtype=complex_dtype)
     angular_atol_grid = jnp.asarray(angular_atol, dtype=real_dtype)
     relative_tolerance_grid = jnp.asarray(relative_tolerance, dtype=real_dtype)
     output_dtype = jnp.asarray(w_center).real.dtype
     normalization = rho_grid**2 * safe_intensity_flux_grid
-    cell_tolerance = 64.0 * jnp.finfo(real_dtype).eps
     if endpoint_value_bound is None:
         endpoint_intensity = jnp.abs(
             radial_intensity(jnp.asarray(1.0, dtype=real_dtype))
@@ -311,6 +302,7 @@ def mag_radial_profile_boundary(
         endpoint_intensity = jnp.asarray(endpoint_value_bound, dtype=real_dtype)
 
     def radial_integrand(r, interval_parameter=0.0 + 0.0j):
+        """Integrate brightness over this ring's arcs and include the radial Jacobian."""
         chart_center = (
             interval_parameter[0] if _compact_local_chart else interval_parameter
         )
@@ -322,7 +314,6 @@ def mag_radial_profile_boundary(
                 w_center_shifted_grid,
                 rho_grid,
                 shifted_grid,
-                cell_tolerance,
                 a=a_grid,
                 e1=e1_grid,
                 robust_roots=robust_roots,
@@ -337,7 +328,6 @@ def mag_radial_profile_boundary(
                 w_center_shifted_grid,
                 rho_grid,
                 shifted_grid,
-                cell_tolerance,
                 a=a_grid,
                 e1=e1_grid,
                 e2=e2_grid,
@@ -355,6 +345,7 @@ def mag_radial_profile_boundary(
                 intervals = intervals._replace(intervals=owned, n_intervals=n_owned)
 
         def brightness(theta):
+            """Map an arc angle to the source and evaluate the profile in units of rho."""
             if nlenses == 2:
                 distance = distance_from_source(
                     r,
@@ -377,8 +368,7 @@ def mag_radial_profile_boundary(
                     a=a_grid,
                     e1=e1_grid,
                     e2=e2_grid,
-                    r3=r3_grid,
-                    psi=psi_grid,
+                    r3_complex=r3_complex_grid,
                 )
             distance = jnp.nan_to_num(
                 distance,
@@ -407,6 +397,7 @@ def mag_radial_profile_boundary(
     )
 
     def integrate_topology(selected_topology, selected_centers=None):
+        """Integrate a set of radial ranges and retain any errors in their construction."""
         quadrature_chunk_size = (
             selected_topology.intervals.shape[0]
             if parallel_regions

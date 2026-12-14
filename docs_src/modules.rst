@@ -1,11 +1,23 @@
 API reference
 =============
 
-For event light curves, start with ``make_binary_lightcurve`` or
-``make_triple_lightcurve`` in the finite-source API. The same page covers
-source-position functions, lens coordinates, and CPU/GPU settings.
-The point-source API includes magnifications, lens mappings, and critical
-and caustic curves.
+.. list-table:: Finite-source magnification
+   :header-rows: 1
+
+   * - Input
+     - Binary lens
+     - Triple lens
+   * - Event parameters and times
+     - :func:`~microjax.binary_lightcurve`
+     - :func:`~microjax.triple_lightcurve`
+   * - Source positions :math:`w=x+iy`
+     - :func:`~microjax.mag_binary`
+     - :func:`~microjax.mag_triple`
+
+For a binary with lens orbital motion, see the
+:ref:`light-curve functions <event-light-curves>`. Both binary and
+triple light curves support :ref:`parallax and xallarap
+<a-moving-binary-with-parallax-and-xallarap>`.
 
 .. toctree::
    :maxdepth: 1
@@ -18,12 +30,9 @@ and caustic curves.
 Lower-level routines
 --------------------
 
-These modules provide the finite-source approximations and numerical tools
-used by the light-curve functions.
-
 .. toctree::
    :maxdepth: 1
 
+   api/ephemeris
    api/multipole
    api/poly_solver
-   api/utils

@@ -8,37 +8,34 @@
 # SPDX-FileCopyrightText: 2025 Shota Miyazaki
 # SPDX-License-Identifier: MIT
 
-"""Multipole approximations for finite-source magnifications."""
+"""Approximate finite-source magnification from the images of the source centre.
+
+When the magnification varies smoothly across the disk, a local expansion
+through fourth order in its radius avoids tracing the limb. The size of the
+corrections helps the finite-source solver decide when to integrate instead.
+"""
 
 __all__ = ["mag_hexadecapole"]
 
-import jax
-from functools import partial
 from typing import Tuple
 
+import jax
 import jax.numpy as jnp
 from jax import vmap
 from jax.scipy.special import gammaln
 
-#@jax.checkpoint
+
 def _mag_hexadecapole_cassan(W, rho, u1=0.0):
-    """Evaluate Cassan-style point/quadrupole/hexadecapole contributions.
+    """Compute the signed point-source, quadrupole and hexadecapole terms per image.
 
-    Parameters
-    ----------
-    W : jax.Array
-        Stack of complex coefficients ``[W2, W3, W4, W5, W6]`` evaluated at the
-        image locations.
-    rho : float
-        Source radius in Einstein units.
-    u1 : float, optional
-        Linear limb-darkening coefficient. Defaults to ``0``.
+    Following Cassan et al. (2017), the first axis of ``W`` holds ``W2`` through ``W6``,
+    the complex derivatives at the point-source images. The other axes label
+    images and sources. The linear limb-darkening coefficient enters through
+    ``Gamma = 2*u1/(3-u1)``, which weights the disk moments separately.
 
-    Returns
-    -------
-    tuple[jax.Array, jax.Array, jax.Array]
-        Point-source magnification and the quadrupole/hexadecapole corrections
-        for each image.
+    Return three arrays containing the constant term and the corrections
+    proportional to ``rho**2`` and ``rho**4``. Keep each image's parity until
+    the three terms have been added.
     """
     W2, W3, W4, W5, W6 = W
 
@@ -242,40 +239,17 @@ def mag_hexadecapole(
     nlenses: int = 2,
     **params,
 ) -> Tuple[jax.Array, jax.Array]:
-    """Evaluate the hexadecapole approximation for finite-source magnification.
+    """Approximate the magnification through fourth order in the source radius ``rho``.
 
-    Parameters
-    ----------
-    z : jax.Array
-        Complex image locations with shape ``(N_images, ...)``.
-    z_mask : jax.Array
-        Boolean mask with the same shape as ``z`` selecting valid image
-        branches (typically output of :func:`microjax.point_source._images_point_source`).
-    rho : float
-        Source radius in Einstein units.
-    u1 : float, optional
-        Linear limb-darkening coefficient. Defaults to ``0`` (uniform source).
-    nlenses : int, optional
-        Number of lenses (2 or 3). Defaults to 2.
-    **params
-        Additional lens parameters in the mid-point coordinate system. For
-        binaries this expects ``a`` and ``e1``; for triples ``a``, ``r3``,
-        ``e1`` and ``e2`` in addition to any other configuration details.
+    Pass the point-source images ``z`` in the binary midpoint frame, with
+    the image index first. The boolean array ``z_mask`` selects the physical
+    images and has the same shape. Use the linear limb-darkening coefficient
+    ``u1`` and the lens parameters of :func:`microjax.point_source.lens_eq`.
 
-    Returns
-    -------
-    mu : jax.Array
-        Finite-source magnification obtained by summing the point-source term
-        with quadrupole and hexadecapole corrections over all valid images.
-    residual : jax.Array
-        Diagnostic amplitude (absolute quadrupole + hexadecapole contribution)
-        that can be used to gauge when the approximation may be insufficient.
-
-    Notes
-    -----
-    The implementation follows Cassan et al. (2017), computing the multipole
-    moments via the complex quantities ``W_k`` and applying limb-darkening
-    corrections through the ``Gamma`` parameter.
+    Return the magnification and the sum of the absolute quadrupole and
+    hexadecapole corrections over physical images. The second value measures
+    the size of the retained corrections. The expansion can fail near a
+    caustic even when this value is small.
     """
 
     if nlenses not in (2, 3):
@@ -292,10 +266,7 @@ def mag_hexadecapole(
         )
     elif nlenses == 3:
         a, e1, e2 = params["a"], params["e1"], params["e2"]
-        if "r3_complex" in params:
-            r3_complex = params["r3_complex"]
-        else:
-            r3_complex = params["r3"] * jnp.exp(1j * params["psi"])
+        r3_complex = params["r3_complex"]
         W = (
             lambda k: (-1) ** (k - 1)
             * factorial(k - 1)
@@ -316,7 +287,3 @@ def mag_hexadecapole(
     mu_hex_abs = jnp.sum(z_mask * jnp.abs(delta_mu_hex), axis=0)
 
     return mu_multi, mu_quad_abs + mu_hex_abs
-
-
-# Backwards compatibility alias (to be removed in a future release)
-_mag_hexadecapole = mag_hexadecapole

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="244" viewBox="0 0 760 244"
+     role="img" aria-labelledby="title desc">
+  <title id="title">One track in microJAX and two choices of angle in VBMicrolensing</title>
+  <desc id="desc">At positive impact parameter and zero angle microJAX moves right above the lens pair, while VBMicrolensing moves left below the pair. At angle pi, VBMicrolensing follows the microJAX trajectory. The lens positions are unchanged.</desc>
+  <defs>
+    <style>
+      text { fill:#283333; font: 18px Arial, sans-serif; text-anchor:middle }
+      .heading { font-weight:600; font-size:20px }
+      .math { font:italic 22px "Times New Roman", "Liberation Serif", serif }
+      .axis { stroke:#74817e; stroke-width:1.4; fill:none }
+      .red { fill:#892e48 }
+      .num { font-style:normal }
+      .sub { font-size:16px; font-style:normal }
+    </style>
+    <g id="frame">
+      <path class="axis" d="M-98 0H125M0 76V-77"/>
+      <path fill="#74817e" d="M130 0l-11 -4v8ZM0 -82l4 11h-8Z"/>
+      <circle cx="-36" r="8.8" fill="#283333"/>
+      <circle cx="108" r="5.1" fill="#283333"/>
+      <circle r="3.8" stroke="#283333" fill="white" stroke-width="1.7"/>
+      <text x="132" y="21" class="math">x</text>
+      <text x="-17" y="-72" class="math">y</text>
+    </g>
+    <g id="track">
+      <path d="M-91 -48H88" stroke="#892e48" stroke-width="2.6"/>
+      <path class="red" d="M95 -48l-15 -6v12Z"/>
+      <circle cy="-48" r="7.3" stroke="#892e48" stroke-width="2.2" fill="#f4e3de"/>
+    </g>
+  </defs>
+  <rect width="760" height="244" fill="white"/>
+  <path d="M253 8V230M507 8V230" stroke="#d5dcd9" fill="none"/>
+  <g transform="translate(109 151)">
+    <text class="heading" x="17" y="-125">microJAX</text>
+    <text class="math" x="17" y="-97">α = <tspan class="num">0</tspan></text>
+    <use href="#frame"/>
+    <use href="#track"/>
+    <text class="math red" x="24" y="-60">t<tspan class="sub" dy="5">0</tspan></text>
+  </g>
+  <g transform="translate(362 151)">
+    <text class="heading" x="17" y="-125">VBM</text>
+    <text class="math" x="17" y="-97">α = <tspan class="num">0</tspan></text>
+    <use href="#frame"/>
+    <use href="#track" transform="rotate(180)"/>
+    <text class="math red" x="24" y="74">t<tspan class="sub" dy="5">0</tspan></text>
+  </g>
+  <g transform="translate(616 151)">
+    <text class="heading" x="17" y="-125">VBM</text>
+    <text class="math" x="17" y="-97">α = π</text>
+    <use href="#frame"/>
+    <use href="#track"/>
+    <text class="math red" x="24" y="-60">t<tspan class="sub" dy="5">0</tspan></text>
+  </g>
+</svg>

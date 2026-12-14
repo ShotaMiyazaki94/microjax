@@ -1,17 +1,30 @@
-"""Integrate Cartesian image strips bounded by projection tangencies and critical crossings."""
+"""Integrate image brightness over parallel strips.
+
+Project the images onto a Cartesian axis. Tangencies and critical-curve
+crossings divide that axis into cells. At each quadrature point a line
+perpendicular to the axis cuts out one or more image segments.
+"""
 
 import jax
 import jax.numpy as jnp
 
-from .lens import lens_map
-from .line_roots import line_level_set_coefficients, line_level_set_roots, physical_line_level_set_roots
-from .projection_moments import integrate_adaptive_moments, limb_darkening_mu, profile_quadrature
+from .line_roots import (
+    line_level_set_coefficients,
+    line_level_set_roots,
+    paired_intervals,
+    real_crossings,
+)
+from .projection_moments import integrate_adaptive_moments, integrate_segments
 from .result import ANGULAR_MOMENT_TOPOLOGY, INVALID_ROOTS
 from .support_events import _critical_event_image_seeds, _observed_critical_events, _refine_support_events
 
 
 def integrate_cartesian_images(w_center, rho, *, lens, trace, axis, topology_uncertain):
-    """Find the occupied strips and integrate their uniform and limb-darkening moments."""
+    """Return the two integrated image moments and a status for the strip solve.
+
+    The complex unit vector ``axis`` selects the outer integration coordinate.
+    The status records uncertain geometry and invalid strip crossings.
+    """
     cells, active, topology_uncertain = _cartesian_support_cells_from_events(
         w_center, rho, lens=lens, trace=trace, axis=axis, topology_uncertain=topology_uncertain
     )
@@ -24,33 +37,24 @@ def integrate_cartesian_images(w_center, rho, *, lens, trace, axis, topology_unc
 
 
 def _strip_profile_moments(abscissa, w_center, rho, *, lens, axis):
-    coefficients = jax.vmap(lambda x: line_level_set_coefficients(x * axis, 1j * axis, w_center, rho, lens=lens))(
-        abscissa
-    )
-    roots = physical_line_level_set_roots(abscissa * axis, 1j * axis, w_center, rho, lens=lens)
-    real = roots.imag == 0
+    """Return two moments and an invalid-root count for each strip coordinate.
+
+    Test real crossings against the polynomial in the original line
+    coordinate. Rejected real roots and odd crossing counts flag the strip.
+    """
+    offset, direction = abscissa * axis, 1j * axis
+    coefficients = jax.vmap(lambda z: line_level_set_coefficients(z, direction, w_center, rho, lens=lens))(offset)
+    roots, real, finite = real_crossings(offset, direction, w_center, rho, lens)
     residual = jnp.abs(jax.vmap(jnp.polyval)(coefficients, roots))
-    valid = real & (residual <= 2.0e-7)
-    ordered = jnp.sort(jnp.where(valid, roots.real, jnp.inf), axis=-1)
+    valid = real & finite & (residual <= 2.0e-7)
+    lower, upper = paired_intervals(roots, valid)
+    active = upper > lower
     root_count = jnp.sum(valid, axis=-1, dtype=jnp.int32)
-    pair = jnp.arange(0, roots.shape[-1], 2)
-    active = pair[None, :] + 1 < root_count[:, None]
-    lower = jnp.where(active, ordered[:, pair], 0.0)
-    upper = jnp.where(active, ordered[:, pair + 1], 0.0)
     invalid = jnp.sum((~valid) & real, axis=-1, dtype=jnp.int32) + jnp.mod(root_count, 2)
-    nodes, weights, jacobi_weight = profile_quadrature(w_center.real.dtype)
-
-    def one_strip(x, lo, hi, interval_active):
-        midpoint = 0.5 * (lo + hi)
-        half_width = 0.5 * (hi - lo)
-        ordinate = midpoint[:, None] + half_width[:, None] * nodes[None, :]
-        images = x * axis + ordinate * (1j * axis)
-        mu = limb_darkening_mu(lens_map(images, lens), w_center, rho, interval_active[:, None])
-        profile = half_width * jnp.sum(weights[None, :] * (mu / jacobi_weight[None, :]), axis=-1)
-        return (jnp.sum(jnp.where(interval_active, hi - lo, 0.0)), jnp.sum(jnp.where(interval_active, profile, 0.0)))
-
-    uniform, profile = jax.vmap(one_strip)(abscissa, lower, upper, active)
-    return jnp.stack((uniform, profile), axis=-1), invalid
+    moments = integrate_segments(
+        lower, upper, active, w_center, rho, lens=lens, offset=offset, direction=direction, polar=False
+    )
+    return moments, invalid
 
 
 def _cartesian_support_cells_from_events(
@@ -62,12 +66,12 @@ def _cartesian_support_cells_from_events(
     axis,
     topology_uncertain,
 ):
-    """Sort physical events and integrate only cells with image evidence.
+    """Return projected cell bounds, an occupancy mask and an uncertainty flag.
 
-    The fixed output has ``maximum_extrema + 1`` cells. Finite Newton seeds
-    do not certify event completeness. A physical trace point therefore
-    proves occupancy independently of the midpoint classifier; it must not
-    be discarded when an unobserved projection turn lies inside a cell.
+    Keep cells containing a physical limb sample. An undetected turn can
+    leave a thin image in a cell whose midpoint strip misses it. Test the
+    midpoint only in the remaining cells. The fixed output has space for
+    ``maximum_extrema + 1`` cells and flags overflow as uncertain geometry.
     """
 
     maximum_extrema = 4 * trace.image_limb.shape[0]
@@ -95,6 +99,7 @@ def _cartesian_support_cells_from_events(
     indices = jnp.nonzero(unproven, size=active.size, fill_value=0)[0]
 
     def classify(i, mask):
+        """Keep an unsampled cell if its midpoint line has at least two real roots."""
         cell = indices[i]
         midpoint = cells[cell, 0] + 0.5 * (cells[cell, 1] - cells[cell, 0])
         roots = line_level_set_roots(midpoint * axis, 1j * axis, w_center, rho, lens=lens)
@@ -110,7 +115,13 @@ def _cartesian_support_cells_from_events(
 
 
 def _cartesian_projection_events(trace, w_center, rho, lens, axis):
-    """Resolve projection and critical events with one common seed schedule."""
+    """Locate candidate strip boundaries in the image plane.
+
+    Seed tangencies from projected extremes, four limb phases and an
+    extra sample between possible fold crossings. Include critical points
+    from that probe and from observed changes in image count. Return the
+    positions, validity mask and any overflow of observed branch ends.
+    """
 
     image_limb = trace.image_limb
     physical_mask = trace.physical_mask

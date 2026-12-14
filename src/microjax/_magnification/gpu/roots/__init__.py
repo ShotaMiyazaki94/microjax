@@ -1,8 +1,6 @@
-"""Exact angular source-boundary representation and root solving.
+"""Find where an image-plane ring intersects the lensed source limb.
 
-``level_set`` constructs the finite Fourier series for one polar ring.
-``angular`` converts that series to a fixed-degree self-inversive polynomial,
-solves and polishes its unit-circle roots, then returns inside-angle intervals.
-
-No radial integration or source-profile quadrature is performed here.
+On a ring the boundary equation has a finite Fourier series. Its
+unit-circle polynomial roots give the angles that separate illuminated
+and empty arcs.
 """

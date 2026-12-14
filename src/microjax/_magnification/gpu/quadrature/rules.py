@@ -1,4 +1,8 @@
-"""Numerical constants for the fixed Gauss/Kronrod and Gauss rules."""
+"""Provide Gauss–Legendre and Gauss–Kronrod nodes and weights on ``[-1, 1]``.
+
+The 15-point Gauss weights use the 31-point Kronrod grid. Zero weights
+at the extra nodes let both estimates share one set of function values.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +10,7 @@ import numpy as np
 
 
 def _symmetric(values: np.ndarray) -> np.ndarray:
+    """Reflect weights ordered from the outermost node to the centre, counting it once."""
     return np.concatenate((values[:-1], values[::-1]))
 
 

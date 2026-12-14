@@ -1,18 +1,21 @@
-"""Select the multipole approximation or full boundary integration.
+"""Decide where a finite source needs image-plane integration.
 
-This module provides tests that determine whether the hexadecapole approximation
-is sufficient for a given source position or whether to fall back to the full
-inverse-ray integration. The logic is designed for binary and triple lenses.
+Near a caustic the disk can include another pair of images, so a small
+multipole correction at its centre alone is insufficient. The tests here
+also examine nonphysical polynomial roots and the proximity of cusps
+and planetary caustics.
 """
+
+from __future__ import annotations
 
 from functools import partial
 
 import jax.numpy as jnp
 from jax import jit, lax
 
+from microjax.lens_geometry import binary_geometry
 from microjax.multipole import mag_hexadecapole
 from microjax.point_source import _images_point_source
-from .geometry import binary_geometry
 
 Array = jnp.ndarray
 
@@ -31,11 +34,15 @@ def _caustics_proximity_test(
     rho_min: float = 1e-03,
     **params,
 ) -> Array:
-    """Multipole accuracy and cusp proximity tests near caustics.
+    """Return a boolean mask of sources that pass the caustic checks.
 
-    Combines a magnitude threshold on the hexadecapole correction and a cusp
-    proximity metric. Also checks for false images and filters them with a
-    scale set by ``c_f``.
+    ``w`` and the image candidates ``z`` use the midpoint frame. The leading
+    axis of ``z`` and ``z_mask`` enumerates polynomial roots. The first test
+    combines the absolute multipole correction with a cusp estimate. The
+    second asks whether a pair of rejected roots could become physical
+    within the disk. For a triple, the closest such pair sets the limit.
+
+    ``True`` permits the approximation subject to the caller's other checks.
     """
     if nlenses == 2:
         a, e1 = params["a"], params["e1"]
@@ -44,31 +51,33 @@ def _caustics_proximity_test(
 
     elif nlenses == 3:
         a, e1, e2 = params["a"], params["e1"], params["e2"]
-        if "r3_complex" in params:
-            r3_complex = params["r3_complex"]
-        else:
-            r3_complex = params["r3"] * jnp.exp(1j * params["psi"])
-        lens_positions = jnp.asarray([a, -a, r3_complex])
+        lens_positions = jnp.asarray([a, -a, params["r3_complex"]])
         lens_masses = jnp.asarray([e1, e2, 1.0 - e1 - e2])
     else:
         raise ValueError("nlenses must be 2 or 3")
 
+    # A moving binary has one column per source. Broadcast over images only.
+    expansion = (1,) * z.ndim
+    positions = lens_positions[:, None, :] if lens_positions.ndim == 2 else lens_positions.reshape((-1,) + expansion)
+    masses = lens_masses.reshape((-1,) + expansion)
+
     def derivative_sum(value, power):
-        expansion = (1,) * value.ndim
-        positions = lens_positions.reshape((-1,) + expansion)
-        masses = lens_masses.reshape((-1,) + expansion)
+        """Sum inverse powers of the lens separations with the mass fractions as weights."""
         return jnp.sum(
             masses / (value[None, ...] - positions) ** power,
             axis=0,
         )
 
     def f(value):
+        """Evaluate the negative deflection term at the supplied complex coordinate."""
         return -derivative_sum(value, 1)
 
     def f_p(value):
+        """Evaluate the first derivative used in the Jacobian factors."""
         return derivative_sum(value, 2)
 
     def f_pp(value):
+        """Evaluate the second derivative needed for the cusp and false-image tests."""
         return -2.0 * derivative_sum(value, 3)
 
     zbar = jnp.conjugate(z)
@@ -90,7 +99,6 @@ def _caustics_proximity_test(
     # False images test
     Jhat = 1 - jnp.abs(fp_z * fp_zhat)
     factor = jnp.abs(J * Jhat**2 / (Jhat * fpp_zbar * fp_z - jnp.conjugate(Jhat) * fpp_z * fp_zbar * fp_zhat))
-    n_false = (~z_mask).sum(axis=0)
     if nlenses == 2:
         # A binary polynomial has one conjugate ghost pair, so the historical
         # half-sum estimates that pair's caustic distance.
@@ -100,26 +108,21 @@ def _caustics_proximity_test(
         # all six false-root scales lets distant pairs hide the one that is
         # about to become physical. Every pair must therefore clear the guard.
         false_image_scale = jnp.min(jnp.where(~z_mask, factor, jnp.inf), axis=0)
-    test_false_images = false_image_scale > c_f * (rho + rho_min)
-    test_false_images = jnp.where(
-        n_false == 0,
-        jnp.ones_like(test_false_images, dtype=jnp.bool_),
-        test_false_images,
-    )
+    test_false_images = jnp.all(z_mask, axis=0) | (false_image_scale > c_f * (rho + rho_min))
     return test_false_images & test_multipole_and_cusp
 
 
-def _planetary_caustic_test(w: Array, rho: float, c_p: float = 2.0, **params) -> Array:
-    """Exclude regions too close to planetary caustics for small mass ratios."""
-    e1, a = params["e1"], params["a"]
+def _planetary_caustic_test(w: Array, rho: float, *, a, e1, c_p: float = 2.0) -> Array:
+    """Test whether a small companion's caustic is safely away from the source.
+
+    Compare the distance from ``w`` to the estimated centre in the midpoint
+    frame with a scale set by the source radius and the caustic size.
+    The caller applies this test only for ``q < 0.01``.
+    """
     s = 2 * a
     q = e1 / (1.0 - e1)
-    # ``w`` uses the symmetric internal lens frame, with the primary at
-    # ``-a`` and the planet at ``+a``.  The leading-order planetary-caustic
-    # centre is ``s - 1 / s`` in the primary-centred frame and therefore
-    # ``a - 1 / s`` here.  Using ``-1 / s`` silently placed this guard one
-    # half-separation too far to the left, which could admit finite sources
-    # crossing a wide planetary caustic into the multipole path.
+    # The leading-order centre s - 1/s relative to the primary is a - 1/s
+    # relative to the midpoint used by w.
     w_pc = a - 1 / s
     delta_pc = 3 * jnp.sqrt(q) / s
     return (w_pc - w).real ** 2 + (w_pc - w).imag ** 2 > c_p * (rho**2 + delta_pc**2)
@@ -129,14 +132,26 @@ def _binary_prefilter(
     w_points: Array,
     rho: float,
     u1: float,
-    s: float,
+    s: float | Array,
     q: float,
     c_m: float = 1.0e-2,
     c_f: float = 5.0,
     gamma: float = 2.0e-2,
 ) -> tuple[Array, Array, Array, Array]:
-    """Return the profile value and profile-independent trigger diagnostics."""
+    """Estimate binary magnifications and flag positions for full integration.
 
+    Pass source positions in the binary centre-of-mass frame and either a
+    fixed separation or one separation per position. The four
+    outputs are the estimate for ``u1``, an acceptance mask, the absolute
+    multipole correction and a magnification scale floored at one.
+
+    The last two outputs and the selection tests use a uniform disk. This
+    keeps the decision to integrate independent of the brightness profile.
+    The CPU solver applies an additional relative correction threshold.
+    """
+
+    if jnp.ndim(s) > 1 or jnp.shape(s) not in ((), jnp.shape(w_points)):
+        raise ValueError("s must be a scalar or a 1-D array matching w_points")
     lens = binary_geometry(s, q)
     w_points_shifted = w_points - lens.shifted
 
@@ -150,9 +165,7 @@ def _binary_prefilter(
         rho,
         nlenses=2,
         u1=jnp.stack((u1, jnp.zeros_like(u1))),
-        s=s,
-        q=q,
-        a=lens.a,
+        a=lens.a[:, None] if jnp.ndim(s) else lens.a,
         e1=lens.e1,
     )
     mu_multi = magnification[..., 0]
@@ -165,8 +178,6 @@ def _binary_prefilter(
         rho,
         trigger_delta_mu_multi,
         nlenses=2,
-        s=s,
-        q=q,
         a=lens.a,
         e1=lens.e1,
         c_m=c_m,
@@ -175,7 +186,7 @@ def _binary_prefilter(
     )
     accepted = lax.cond(
         q < 0.01,
-        lambda _: (test1 & _planetary_caustic_test(w_points_shifted, rho, s=s, q=q, a=lens.a, e1=lens.e1)),
+        lambda _: test1 & _planetary_caustic_test(w_points_shifted, rho, a=lens.a, e1=lens.e1),
         lambda _: test1,
         operand=None,
     )

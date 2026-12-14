@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from microjax._magnification.geometry import binary_geometry
+from microjax.lens_geometry import binary_geometry
 from microjax._magnification.gpu.integrators.cartesian import (
     binary_line_level_set_coefficients_gpu,
 )

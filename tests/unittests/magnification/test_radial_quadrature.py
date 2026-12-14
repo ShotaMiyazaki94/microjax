@@ -1,3 +1,5 @@
+"""Check radial integration at image edges, including error estimates and gradients."""
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -16,6 +18,7 @@ from microjax._magnification.gpu.quadrature.radial import (
 
 
 def _padded_intervals(*active):
+    """Pack active radial intervals into eight slots and fill the rest with zeros."""
     intervals = np.zeros((8, 2), dtype=np.float64)
     intervals[: len(active)] = np.asarray(active)
     return jnp.asarray(intervals)

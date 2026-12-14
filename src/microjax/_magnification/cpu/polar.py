@@ -1,14 +1,18 @@
-"""Integrate image brightness in polar coordinates over angular cells and radial intervals."""
+"""Integrate image brightness on rays from the binary centre of mass.
+
+Tangencies and critical crossings divide the angular range into cells.
+At fixed angle the source-limb constraint is a polynomial in radius.
+Its real roots locate the radial intervals that contribute to the flux.
+"""
 
 from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
 
-from .lens import lens_map
-from .line_roots import line_level_set_roots, physical_line_level_set_roots
+from .line_roots import line_level_set_roots, paired_intervals, real_crossings
 from .polar_tangency import _angular_trace_endpoints
-from .projection_moments import integrate_adaptive_moments, limb_darkening_mu, profile_quadrature
+from .projection_moments import integrate_adaptive_moments, integrate_segments
 from .result import ANGULAR_MOMENT_EXHAUSTED, ANGULAR_MOMENT_SUPPORT, INVALID_ROOTS
 from .support_events import _critical_event_image_seeds, _event_equations, _observed_critical_events
 
@@ -16,7 +20,10 @@ Array = jnp.ndarray
 
 
 def integrate_polar_images(w_center, rho, *, lens, trace):
-    """Find the occupied angular intervals and integrate their uniform and limb-darkening moments."""
+    """Return the two integrated image moments and a status for the polar solve.
+
+    The status records unreliable angular boundaries or invalid radial roots.
+    """
     cells, active, support_valid = _angular_support_cells_from_events(w_center, rho, lens=lens, trace=trace)
     integral = integrate_adaptive_moments(
         lambda theta: _profile_ray_moments(theta, w_center, rho, lens=lens), cells, active
@@ -27,61 +34,63 @@ def integrate_polar_images(w_center, rho, *, lens, trace):
 
 
 def _profile_ray_moments(theta, w_center, rho, *, lens):
-    lower, upper, active, invalid = _physical_ray_intervals(theta, w_center, rho, lens=lens, refine_roots=True)
-    nodes, weights, jacobi_weight = profile_quadrature(w_center.real.dtype)
+    """Integrate ``r dr`` and ``mu r dr`` at each angle in radians.
 
-    def one_angle(angle, lo, hi, inside):
-        midpoint = 0.5 * (lo + hi)
-        half_width = 0.5 * (hi - lo)
-        radius = midpoint[:, None] + half_width[:, None] * nodes[None, :]
-        images = radius * jnp.exp(1j * angle)
-        mu = limb_darkening_mu(lens_map(images, lens), w_center, rho, inside[:, None])
-        smooth = radius * mu / jacobi_weight[None, :]
-        values = half_width * jnp.sum(weights[None, :] * smooth, axis=-1)
-        return jnp.sum(jnp.where(inside, values, 0.0))
-
-    profile = jax.vmap(one_angle)(theta, lower, upper, active)
-    uniform = 0.5 * jnp.sum(jnp.where(active, (upper - lower) * (upper + lower), 0.0), axis=-1)
-    return jnp.stack((uniform, profile), axis=-1), invalid
+    Return both moments and a nonfinite-root count for each ray.
+    """
+    direction = jnp.exp(1j * theta)
+    lower, upper, active, invalid = _radial_intervals(direction, w_center, rho, lens=lens, refine_roots=True)
+    moments = integrate_segments(
+        lower, upper, active, w_center, rho, lens=lens, offset=0j, direction=direction, polar=True
+    )
+    return moments, invalid
 
 
-def _physical_ray_intervals(
-    theta: Array,
+def _radial_intervals(
+    direction: Array,
     w_center: Array,
     rho: Array,
     *,
     lens,
     refine_roots: bool = False,
 ) -> tuple[Array, Array, Array, Array]:
-    """Classify radial intervals, refining the roots when integrating their brightness moments."""
+    """Find occupied intervals on rays with complex unit vectors ``direction``.
 
-    solve = physical_line_level_set_roots if refine_roots else line_level_set_roots
-    roots = solve(0.0j, jnp.exp(1.0j * theta), w_center, rho, lens=lens)
-    valid = (roots.imag == 0) & jnp.isfinite(roots.real) & (roots.real >= 0)
-    radii = jnp.sort(jnp.where(valid, roots.real, jnp.inf), axis=-1)
-    outer = jnp.maximum(jnp.max(jnp.where(valid, roots.real, 0), axis=-1) + 1, 1)
-    radii = jnp.where(jnp.isfinite(radii), radii, outer[:, None])
-    boundaries = jnp.concatenate([jnp.zeros_like(outer[:, None]), radii, outer[:, None]], axis=-1)
-    lower, upper = boundaries[:, :-1], boundaries[:, 1:]
-    values = _stable_radial_level_value(theta, 0.5 * (lower + upper), w_center, rho, lens=lens)
-    inside = (values <= 0) & (upper > lower) & jnp.any(valid, axis=-1)[:, None]
-    invalid = jnp.sum(~jnp.isfinite(roots), axis=-1, dtype=jnp.int32)
+    Pair crossings on the entire line, clip to positive radii and check
+    each midpoint against the source disk. Return lower and upper radii,
+    an occupancy mask and the number of nonfinite roots per ray. Only the
+    brightness integral needs the extra root refinement.
+    """
+
+    if refine_roots:
+        radii, real, finite = real_crossings(0.0j, direction, w_center, rho, lens)
+    else:
+        roots = line_level_set_roots(0.0j, direction, w_center, rho, lens=lens)
+        radii, real, finite = roots.real, roots.imag == 0, jnp.isfinite(roots)
+    # Pair before clipping so a segment through the origin starts at r = 0.
+    lower, upper = paired_intervals(radii, real & finite)
+    lower, upper = jnp.maximum(lower, 0.0), jnp.maximum(upper, 0.0)
+    # Nearly coincident roots can enclose a spurious segment. Check the lens map.
+    midpoint = 0.5 * (lower + upper) * direction[:, None]
+    values = _stable_radial_level_value(midpoint, w_center, rho, lens=lens)
+    inside = (upper > lower) & (values <= 0)
+    invalid = jnp.sum(~finite, axis=-1, dtype=jnp.int32)
     return lower, upper, inside, invalid
 
 
 def _stable_radial_level_value(
-    angles: Array,
-    radii: Array,
+    image: Array,
     w_center: Array,
     rho: Array,
     *,
     lens,
 ) -> Array:
-    """Evaluate ``|N| - rho |D|`` without squared-level-set cancellation."""
+    """Test for source-disk membership without subtracting squared magnitudes.
 
-    trailing = max(0, radii.ndim - angles.ndim)
-    unit = jnp.exp(1j * jnp.reshape(angles, angles.shape + (1,) * trailing))
-    image = radii * unit
+    For ``lens_map(image) - w_center = N / D``, the sign of
+    ``|N| - rho |D|`` is nonpositive inside the disk and on its limb.
+    """
+
     factors = jnp.conj(image[..., None] - lens.positions)
     denominator = jnp.prod(factors, axis=-1)
     numerator = (image - w_center) * denominator
@@ -98,11 +107,12 @@ def _angular_support_cells_from_events(
     lens,
     trace,
 ):
-    """Build fixed-capacity cells from the existing trace and physical events.
+    """Return angular cell bounds in radians, occupancy and a validity flag.
 
-    A physical trace point retains its cell even when a midpoint ray would
-    miss a thin image. Classify cells without a trace point using their
-    midpoint ray.
+    Split the circle at image extrema, critical crossings and quadrant
+    boundaries. Keep cells containing a physical trace point even when a
+    midpoint ray would miss a thin image. Use that ray to classify only
+    the remaining nonempty cells.
     """
 
     physical_limb = trace.image_limb
@@ -155,11 +165,13 @@ def _angular_support_cells_from_events(
     needed = nonempty & ~contains_trace
 
     def classify(inputs):
+        """Probe nonempty angular cells that contain no sampled limb point."""
         angle, enabled = inputs
 
         def evaluate(_):
-            lower, upper, inside, invalid = _physical_ray_intervals(angle[None], w_center, rho, lens=lens)
-            return jnp.any(inside & (upper > lower)), invalid[0]
+            """Check the central ray for an illuminated interval and return its status."""
+            _, _, inside, invalid = _radial_intervals(jnp.exp(1j * angle[None]), w_center, rho, lens=lens)
+            return jnp.any(inside), invalid[0]
 
         return jax.lax.cond(
             enabled,
@@ -176,13 +188,18 @@ def _angular_support_cells_from_events(
 
 @jax.custom_jvp
 def _critical_event_positions(roots, valid, w_center, rho, lens):
-    """Keep fixed-Newton positions, differentiating their defining equations."""
+    """Keep the Newton positions and attach implicit derivatives to valid crossings."""
 
     return roots
 
 
 @_critical_event_positions.defjvp
 def _critical_event_positions_jvp(primals, tangents):
+    """Move each angular cut with its intersection of the limb image and critical curve.
+
+    A valid crossing requires a nonsingular two-equation Jacobian for
+    this derivative. Rejected candidates contribute zero motion.
+    """
     roots, valid, w_center, rho, lens = primals
     _, _, dw, drho, dlens = tangents
     xy = jnp.stack([roots.real, roots.imag], axis=-1)
@@ -191,7 +208,10 @@ def _critical_event_positions_jvp(primals, tangents):
     safe_xy = jnp.where(valid[:, None], xy, jnp.asarray([0.417, 0.263]))
 
     def differentiate(position):
+        """Solve the linearised limb and critical-curve equations for complex image motion."""
+
         def equations(position, w_center, rho, lens):
+            """Impose both the limb constraint and a vanishing lens Jacobian determinant."""
             return _event_equations(position, w_center, rho, lens, critical=True, axis=1 + 0j)
 
         matrix = jax.jacfwd(equations)(position, w_center, rho, lens)

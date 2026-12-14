@@ -1,12 +1,12 @@
-"""Benchmark every saved LD parameter configuration within a runtime budget.
+"""Benchmark the full binary-lens CPU integral against VBMicrolensing.
 
-Choose one caustic-frame source per configuration, covering every available
-q/rho/magnification cell before balancing remaining source selections. Accuracy
-and paired CPU/VBM timings use the same single-position evaluations.
+Choose one source near a caustic per configuration. The same microJAX call
+supplies the timing and the magnification compared with the saved reference.
+The multipole shortcut is disabled.
 
-Requires a separately supplied 12,325-by-36 reference CSV and same-stem JSON
-metadata (u1=0.5). These local numerical inputs and generated results are not
-distributed with the code. Runtime measurement additionally needs VBMicrolensing.
+Supply a local reference CSV with 36 positions for each of 12,325 configurations
+and a matching JSON file with the same stem and u1 = 0.5. The repository
+omits these local inputs and the generated results.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ SEED = 20261106
 
 
 def digest(path):
+    """Return the SHA-256 digest used to identify a benchmark file."""
     hasher = hashlib.sha256()
     with path.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -43,17 +44,25 @@ def digest(path):
 
 
 def source_hashes():
+    """Fingerprint the Python sources to detect changes during measurement."""
     return {str(path.relative_to(ROOT)): digest(path) for path in sorted((ROOT / "src/microjax").rglob("*.py"))}
 
 
 def bin_index(value, edges):
+    """Return a zero-based bin index, including the upper edge only in the last bin."""
     if not edges[0] <= value <= edges[-1]:
         raise ValueError(f"Value {value} outside fixed bin edges {edges}")
     return min(int(np.searchsorted(edges, value, side="right") - 1), len(edges) - 2)
 
 
 def load_cases(reference_data):
-    """Load the entire frame; select timing positions independently of errors."""
+    """Select one source per configuration before measuring either solver.
+
+    Cover each available mass-ratio, source-radius and magnification bin,
+    then balance magnification bins within each mass-ratio and radius pair.
+    A configuration with no usable reference still gets a CPU evaluation.
+    Return the chosen rows, timing groups, shuffled order and coverage counts.
+    """
     cases = defaultdict(list)
     valid_points = missing_points = rechecked_points = 0
     with reference_data.open(newline="") as stream:
@@ -198,6 +207,11 @@ def load_cases(reference_data):
 
 
 def _vbm_worker(connection):
+    """Time VBMicrolensing in a child process with both tolerances set to ``1e-4``.
+
+    Warm each task once, then send the final values and median seconds
+    per evaluation. Setup and pipe transfers fall outside the timer.
+    """
     import VBMicrolensing
 
     connection.send("ready")
@@ -212,6 +226,7 @@ def _vbm_worker(connection):
             solver.a1 = 0.5
 
             def evaluate():
+                """Evaluate a full batch without including worker setup in the timing."""
                 return [solver.BinaryMag2(s, q, x, y, rho) for x, y in points]
 
             evaluate()
@@ -226,13 +241,15 @@ def _vbm_worker(connection):
 
 
 class VbmWorker:
-    """Persistent worker with bounded C++ calls; IPC is outside timing."""
+    """Reuse a VBMicrolensing process and stop it if a task times out."""
 
     def __init__(self, timeout):
+        """Set the response timeout in seconds for a task including warmup and repeats."""
         self.timeout = timeout
         self.process = self.connection = None
 
     def start(self):
+        """Start the process and wait up to 30 seconds for VBMicrolensing to load."""
         context = mp.get_context("spawn")
         parent, child = context.Pipe()
         self.process = context.Process(target=_vbm_worker, args=(child,), daemon=True)
@@ -244,6 +261,11 @@ class VbmWorker:
             raise RuntimeError("VBMicrolensing worker did not initialize")
 
     def evaluate(self, task):
+        """Send ``(points, s, q, rho, repeats)`` and return status, values and seconds.
+
+        A timeout or broken pipe closes the worker. The next call starts
+        a new process.
+        """
         if self.process is None:
             self.start()
         try:
@@ -257,6 +279,7 @@ class VbmWorker:
         return "timeout", None, None
 
     def close(self):
+        """Stop the worker and release its process and pipe handles."""
         if self.process is not None:
             if self.process.is_alive():
                 self.process.terminate()
@@ -267,12 +290,20 @@ class VbmWorker:
 
 
 def write_metadata(path, metadata):
+    """Replace the metadata file only after the new JSON has been written."""
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(metadata, indent=2) + "\n")
     temporary.replace(path)
 
 
 def main():
+    """Write CPU errors, paired timings and run metadata within a time budget.
+
+    Both solvers must give finite positive magnifications within ``1e-3``
+    relative error of the saved reference for a speed comparison. The
+    overall budget includes compilation. Check the metadata for early
+    termination before interpreting coverage.
+    """
     budget_start = time.perf_counter()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -419,6 +450,7 @@ def main():
                 local_jax = jnp.asarray([complex(row["x"], row["y"])])
 
                 def cpu():
+                    """Return the last full CPU result and median synchronised seconds per source."""
                     samples = []
                     for _ in range(args.repeats):
                         start = time.perf_counter()
@@ -427,6 +459,7 @@ def main():
                     return value, float(np.median(samples))
 
                 def vbm():
+                    """Time VBMicrolensing at the same position selected for the microJAX integral."""
                     return worker.evaluate(([(row["x"], row["y"])], s, q, rho, args.repeats))
 
                 vbm_first = bool(orders[config_index - 1])

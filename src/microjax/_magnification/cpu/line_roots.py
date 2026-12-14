@@ -1,101 +1,60 @@
-"""Physical lens-boundary line roots in a locally centered coordinate."""
+"""Find where a line in the image plane crosses the lensed source limb.
+
+Fixing a strip coordinate or a polar angle leaves one real unknown ``t``
+in ``z = offset + t * direction``. At a crossing the lens map sends ``z``
+to the source limb. The physical roots delimit the integration intervals.
+"""
 
 from __future__ import annotations
+
+from functools import reduce
 
 import jax
 import jax.numpy as jnp
 
-from ..geometry import binary_geometry
-from .lens import lens_map, lens_shear
-from .lens import _polynomial_product_ascending
+from microjax.poly_solver import _root_jvp
+
+from .lens import _polynomial_product_ascending, lens_map, lens_shear
 
 Array = jnp.ndarray
 
 
-def binary_line_level_set_coefficients(
-    offset: complex | Array,
-    direction: complex | Array,
-    w_center: complex | Array,
-    rho: float | Array,
-    *,
-    s: float | Array,
-    q: float | Array,
-) -> Array:
-    """Return coefficients of ``H(offset + t * direction)`` for real ``t``."""
-
-    w_center = jnp.asarray(w_center)
-    real_dtype = w_center.real.dtype
-    offset = jnp.asarray(offset, dtype=w_center.dtype)
-    direction = jnp.asarray(direction, dtype=w_center.dtype)
-    rho = jnp.asarray(rho, dtype=real_dtype)
-    lens = binary_geometry(s, q)
-
-    base_bar = jnp.conjugate(offset) - lens.shifted
-    direction_bar = jnp.conjugate(direction)
-    denominator = jnp.asarray(
-        [
-            base_bar**2 - lens.a**2,
-            2.0 * base_bar * direction_bar,
-            direction_bar**2,
-        ],
-        dtype=w_center.dtype,
-    )
-    deflection_constant = -lens.shifted + lens.a * (2.0 * lens.e1 - 1.0)
-    numerator = _polynomial_product_ascending(
-        jnp.asarray([offset - w_center, direction], dtype=w_center.dtype),
-        denominator,
-    ) - jnp.asarray(
-        [
-            jnp.conjugate(offset) + deflection_constant,
-            direction_bar,
-            0.0 + 0.0j,
-            0.0 + 0.0j,
-        ],
-        dtype=w_center.dtype,
-    )
-    numerator_square = _polynomial_product_ascending(numerator, jnp.conjugate(numerator))
-    denominator_square = _polynomial_product_ascending(denominator, jnp.conjugate(denominator))
-    ascending = jnp.real(numerator_square - rho**2 * jnp.pad(denominator_square, (0, 2)))
-    descending = ascending[::-1]
-    scale = jnp.max(jnp.abs(descending))
-    return descending / jnp.maximum(scale, jnp.finfo(real_dtype).tiny)
-
-
 def line_level_set_coefficients(offset, direction, w_center, rho, *, lens):
-    """Return the real degree ``2*N+2`` source-disc polynomial on one line."""
-    if lens.positions.shape[0] == 2:
-        return binary_line_level_set_coefficients(offset, direction, w_center, rho, s=lens.s, q=lens.q)
+    """Return normalised real coefficients in descending powers of ``t``.
+
+    Write ``lens_map(z) - w_center = N(t) / D(t)``. Clearing the denominators
+    in the limb condition gives ``|N|^2 - rho^2 |D|^2 = 0``, a polynomial of
+    degree six for a binary lens and eight for a triple.
+    """
 
     w_center = jnp.asarray(w_center)
     offset = jnp.asarray(offset, dtype=w_center.dtype)
     direction = jnp.asarray(direction, dtype=w_center.dtype)
-    count = lens.positions.shape[0]
+    # For z = offset + t * direction, each factor is conj(z - z_j).
+    # Clearing the lens denominators cancels factor j in deflection term j.
+    multiply = _polynomial_product_ascending
     factors = [jnp.asarray([jnp.conj(offset - position), jnp.conj(direction)]) for position in lens.positions]
-    denominator = jnp.ones((1,), dtype=w_center.dtype)
-    for factor in factors:
-        denominator = _polynomial_product_ascending(denominator, factor)
-    deflection = jnp.zeros((count,), dtype=w_center.dtype)
-    for index in range(count):
-        term = jnp.ones((1,), dtype=w_center.dtype)
-        for other in range(count):
-            if other != index:
-                term = _polynomial_product_ascending(term, factors[other])
-        deflection = deflection + lens.masses[index] * term
-    numerator = _polynomial_product_ascending(jnp.asarray([offset - w_center, direction]), denominator) - jnp.pad(
-        deflection, (0, 2)
-    )
-    square = _polynomial_product_ascending(numerator, jnp.conj(numerator))
-    denominator_square = _polynomial_product_ascending(denominator, jnp.conj(denominator))
+    denominator = reduce(multiply, factors)
+    deflection = sum(mass * reduce(multiply, factors[:j] + factors[j + 1 :]) for j, mass in enumerate(lens.masses))
+    numerator = multiply(jnp.asarray([offset - w_center, direction]), denominator) - jnp.pad(deflection, (0, 2))
+    square = multiply(numerator, jnp.conj(numerator))
+    denominator_square = multiply(denominator, jnp.conj(denominator))
     coefficients = jnp.real(square - rho**2 * jnp.pad(denominator_square, (0, 2)))[::-1]
     return coefficients / jnp.maximum(jnp.max(jnp.abs(coefficients)), jnp.finfo(w_center.real.dtype).tiny)
 
 
 def _local_line_polynomial(offset, direction, w_center, rho, lens):
-    """Form coefficients locally instead of translating rounded monomials."""
+    """Centre each line before forming powers to limit cancellation.
+
+    Project the binary deflection zero onto the line. For a triple, choose
+    the lens with the smallest sum of squared distance to the line and
+    squared Einstein radius. Return one coefficient row per flattened line
+    and the shift in ``t`` with the original broadcast shape.
+    """
     offset, direction = jnp.broadcast_arrays(offset, direction)
     direction_norm = jnp.real(direction * jnp.conj(direction))
     if lens.positions.shape[0] == 2:
-        # Retain the validated binary origin and its operation ordering.
+        # Project the zero of the binary deflection onto the line.
         origin = lens.s * (1 - lens.q) / (1 + lens.q)
     else:
         # Include each lens's Einstein-radius scale: a near-origin primary
@@ -124,8 +83,7 @@ def _companion_roots(coefficients: Array) -> Array:
     matrix = matrix.at[1:, :-1].set(jnp.eye(degree - 1, dtype=coefficients.dtype))
     roots = jnp.linalg.eigvals(matrix)
     complex_coefficients = coefficients.astype(roots.dtype)
-    powers = jnp.arange(degree, 0, -1, dtype=coefficients.dtype)
-    derivative_coefficients = complex_coefficients[:-1] * powers
+    derivative_coefficients = jnp.polyder(complex_coefficients)
     for _ in range(4):
         residual = jnp.polyval(complex_coefficients, roots)
         derivative = jnp.polyval(derivative_coefficients, roots)
@@ -135,31 +93,35 @@ def _companion_roots(coefficients: Array) -> Array:
 
 @_companion_roots.defjvp
 def _companion_roots_jvp(primals, tangents):
-    # For a simple root of P(z) = 0, dz = -dP(z) / P'(z).
-    (coefficients,) = primals
-    (coefficient_tangent,) = tangents
-    roots = _companion_roots(coefficients)
-    complex_coefficients = coefficients.astype(roots.dtype)
-    complex_tangent = coefficient_tangent.astype(roots.dtype)
-    degree = coefficients.shape[0] - 1
-    powers = jnp.arange(degree, 0, -1, dtype=coefficients.dtype)
-    derivative_coefficients = complex_coefficients[:-1] * powers
-    derivative_at_roots = jnp.polyval(derivative_coefficients, roots)
-    exponents = jnp.arange(degree, -1, -1)
-    vandermonde = roots[:, None] ** exponents[None, :]
-    root_tangent = -(vandermonde @ complex_tangent) / derivative_at_roots
-    return roots, root_tangent
+    """Differentiate each simple polynomial root via ``dz = -dP(z) / P'(z)``."""
+    return _root_jvp(_companion_roots, primals, tangents)
 
 
 def line_level_set_roots(offset, direction, w_center, rho, *, lens):
-    """Return all real/complex intersections in the original line coordinate."""
+    """Restore the original line coordinate for every polynomial root.
+
+    The last axis contains all six or eight roots, including complex roots.
+    Only real roots can locate physical crossings.
+    """
     coefficients, center = _local_line_polynomial(offset, direction, w_center, rho, lens)
     roots = jax.vmap(_companion_roots)(coefficients)
     return roots.reshape(center.shape + (coefficients.shape[-1] - 1,)) + center[..., None]
 
 
+def paired_intervals(coordinates, valid):
+    """Pair sorted entries and exits along a full line starting outside the images.
+
+    Return lower and upper bounds along the last axis. Incomplete or unused
+    pairs have zero width.
+    """
+    ordered = jnp.sort(jnp.where(valid, coordinates, jnp.inf), axis=-1)
+    lower, upper = ordered[..., ::2], ordered[..., 1::2]
+    complete = jnp.isfinite(upper)
+    return jnp.where(complete, lower, 0.0), jnp.where(complete, upper, 0.0)
+
+
 def _safe_physical_line_radii(radius, real, offset, direction, w_center, rho, lens):
-    """Keep unused complex-root lanes away from real-axis lens poles."""
+    """Place unused coordinates far from lens poles before evaluating the lens map."""
     offset, direction = jnp.broadcast_arrays(offset, direction)
     far = (
         4 + jnp.abs(offset) + jnp.abs(lens.s) + jnp.max(jnp.abs(lens.positions)) + jnp.abs(w_center) + jnp.abs(rho)
@@ -168,7 +130,12 @@ def _safe_physical_line_radii(radius, real, offset, direction, w_center, rho, le
 
 
 def _physical_line_level_and_slope(radius, offset, direction, w_center, rho, lens):
-    """Evaluate the unexpanded lens constraint and its line derivative."""
+    """Evaluate ``H = |lens_map(z) - w_center|^2 - rho^2`` and ``dH/dt``.
+
+    Here ``radius`` is the signed line coordinate ``t``, including on a strip.
+    Evaluate the lens map directly to avoid cancellation in the expanded
+    polynomial.
+    """
     offset, direction = jnp.broadcast_arrays(offset, direction)
     image = offset[..., None] + radius * direction[..., None]
     delta = lens_map(image, lens) - w_center
@@ -178,9 +145,13 @@ def _physical_line_level_and_slope(radius, offset, direction, w_center, rho, len
     return level, slope
 
 
-@jax.custom_jvp
 def physical_line_level_set_roots(offset, direction, w_center, rho, lens):
-    """Refine real roots physically, preserving complex lanes and their implicit derivatives."""
+    """Try one Newton correction to each real root using the original lens map.
+
+    Accept a step only if the residual does not grow and the step stays
+    within a quarter of the gap to the nearest other real root. This keeps
+    close entry and exit points separate. Complex roots pass through unchanged.
+    """
     roots = line_level_set_roots(offset, direction, w_center, rho, lens=lens)
     real = roots.imag == 0
     pairs = real[..., :, None] & real[..., None, :] & ~jnp.eye(roots.shape[-1], dtype=bool)
@@ -205,25 +176,33 @@ def physical_line_level_set_roots(offset, direction, w_center, rho, lens):
     return jnp.where(real, corrected.astype(roots.dtype), roots)
 
 
-@physical_line_level_set_roots.defjvp
-def _physical_line_roots_jvp(primals, tangents):
-    # Re-enter the complete solve so higher forward derivatives include root
-    # motion. Complex roots retain their polynomial derivative and identity.
-    roots = physical_line_level_set_roots(*primals)
-    offset, direction, w_center, rho, lens = primals
+@jax.custom_jvp
+def real_crossings(offset, direction, w_center, rho, lens):
+    """Return signed line coordinates and separate masks for real and finite roots.
+
+    Non-real roots have placeholder coordinate zero. Callers combine the
+    masks before pairing the crossings.
+    """
+    roots = physical_line_level_set_roots(offset, direction, w_center, rho, lens)
     real = roots.imag == 0
-    radius = _safe_physical_line_radii(roots.real, real, offset, direction, w_center, rho, lens)
-    _, partial_level = jax.jvp(
-        lambda *parameters: _physical_line_level_and_slope(radius, *parameters)[0], primals, tangents
+    return jnp.where(real, roots.real, 0.0), real, jnp.isfinite(roots)
+
+
+@real_crossings.defjvp
+def _real_crossings_jvp(primals, tangents):
+    """Follow simple crossings by implicit differentiation of ``H(t, p) = 0``.
+
+    The motion is ``dt = -dH / (dH/dt)`` with the numerator evaluated at fixed
+    ``t``. This requires a nonzero slope and a locally unchanged root mask.
+    """
+    # Re-enter the solve so higher derivatives include the motion of the crossings.
+    coordinates, real, finite = real_crossings(*primals)
+    active = real & finite
+    radius = _safe_physical_line_radii(coordinates, active, *primals)
+    # For H(t, p) = 0 hold t fixed to get the partial derivative with respect to p.
+    _, partial_level, slope = jax.jvp(
+        lambda *p: _physical_line_level_and_slope(radius, *p), primals, tangents, has_aux=True
     )
-    _, slope = _physical_line_level_and_slope(radius, *primals)
-    physical_tangent = -partial_level / jnp.where(real, slope, 1)
-    # Reuse the solved complex lanes for their polynomial implicit derivative.
-    (coefficients, center), (dcoefficients, dcenter) = jax.jvp(_local_line_polynomial, primals, tangents)
-    degree = roots.shape[-1]
-    local_roots = (roots - center[..., None]).reshape((-1, degree))
-    derivative = coefficients[:, :-1] * jnp.arange(degree, 0, -1, dtype=coefficients.dtype)
-    numerator = jax.vmap(jnp.polyval)(dcoefficients.astype(roots.dtype), local_roots)
-    denominator = jax.vmap(jnp.polyval)(derivative.astype(roots.dtype), local_roots)
-    polynomial_tangent = (-numerator / denominator).reshape(roots.shape) + dcenter[..., None]
-    return roots, jnp.where(real, physical_tangent.astype(roots.dtype), polynomial_tangent)
+    motion = -jnp.where(active, partial_level, 0.0) / jnp.where(active, slope, 1.0)
+    mask_tangent = jnp.zeros_like(real, dtype=jax.dtypes.float0)
+    return (coordinates, real, finite), (motion, mask_tangent, mask_tangent)

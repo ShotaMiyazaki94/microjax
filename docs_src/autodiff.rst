@@ -1,15 +1,16 @@
 Differentiating a light curve
 =============================
 
-Here we calculate the Jacobian of the :doc:`binary event <usage>` with
-``jax.jacfwd`` and plot its source-radius derivative around the caustic feature.
+For the :ref:`static binary example <setting-up-the-event>`, we
+calculate the derivatives of :math:`A(t)` with respect to the seven
+event parameters. We use :math:`\partial A/\partial\rho` to identify
+the epochs most sensitive to the source radius.
 
-Writing a model function
-------------------------
+Setting up the event
+--------------------
 
-The light-curve function accepts a seven-element parameter array and
-observation times. We differentiate the event parameters, keeping the times
-and limb-darkening coefficient fixed:
+We evaluate the derivatives at :math:`\rho=0.005` on the same
+500-point time grid as the light curve.
 
 .. code-block:: python
 
@@ -17,88 +18,115 @@ and limb-darkening coefficient fixed:
    jax.config.update("jax_enable_x64", True)
 
    import jax.numpy as jnp
-   import matplotlib.pyplot as plt
    import microjax as mj
 
    times = jnp.linspace(-5.0, 10.0, 500)
-   lightcurve = mj.make_binary_lightcurve(backend="cpu")
-   # t0, tE, u0, q, s, alpha, rho
-   parameters = jnp.array([
-       0.0, 10.0, 0.1, 0.001, 1.0, jnp.deg2rad(50.0), 0.005,
-   ])
-
-The parameter order is ``t0, tE, u0, q, s, alpha, rho``. We pass the
-limb-darkening coefficient separately as ``u1=0.5``.
+   parameters = dict(
+       t0=0.0, tE=10.0, u0=0.1, alpha=jnp.deg2rad(50.0),
+       q=0.001, s=1.0, rho=0.005,
+   )
 
 Calculating the Jacobian
 ------------------------
 
-``jax.jacfwd`` creates a function that evaluates the Jacobian. Its rows
-correspond to observation times; the columns follow the parameter order above.
-``argnums=0`` selects the parameter argument for differentiation.
-Wrapping the result in ``jax.jit`` compiles it for repeated use:
+The adaptive CPU integrator requires forward-mode differentiation.
+By default, ``jax.jacfwd`` differentiates the first argument
+(``parameters``) at fixed ``times`` and ``u1``. Use floating-point
+values for the parameters.
 
 .. code-block:: python
 
-   derivative = jax.jit(jax.jacfwd(lightcurve, argnums=0))
-   jacobian = derivative(parameters, times, u1=0.5)
-   print(jacobian.shape)
+   jacobian = jax.jacfwd(mj.binary_lightcurve)(parameters, times, u1=0.5)
+   print(jacobian["rho"].shape)  # (500,)
 
-.. code-block:: text
+For this dictionary input, ``jacobian["rho"][i]`` is
+:math:`\partial A(t_i)/\partial\rho`. Each key in ``parameters``
+gives one column of the Jacobian. With a
+:ref:`parameter vector <lightcurve-vectors>` as input, the result is
+a matrix with one row per epoch and one column per parameter.
+See :ref:`fitting-motion-parameters` to select the free parameters.
 
-   (500, 7)
+.. _looking-at-one-derivative:
 
-The first call includes compilation. Subsequent calls with the same array
-shapes and numeric types reuse it. ``jacfwd`` works for both CPU and GPU
-models. Use forward-mode differentiation for the CPU integrator: its
-adaptive loops do not support reverse-mode ``grad`` or ``jacrev``.
+Derivative with respect to the source radius
+--------------------------------------------
 
-Looking at one derivative
--------------------------
+.. figure:: _static/binary_radius_derivative.png
+   :alt: The derivative with respect to source radius is positive near day −0.67 and negative near day −0.58. It is close to zero over most of the event.
+   :width: 100%
 
-Let's plot :math:`\partial A/\partial\rho` below the magnification so we
-can see where the source size matters:
+   A :ref:`larger source <source-radius-comparison>` smooths the rise
+   near the peak. It increases the magnification near day −0.67 and
+   decreases it near day −0.58.
+
+The maximum and minimum of :math:`\partial A/\partial\rho` are
+2.2 hours apart on this grid. The :doc:`HMC example <inference>`
+has a four-hour cadence and only one observation between these extrema.
+For fixed source and blend fluxes, the corresponding flux derivative
+is :math:`\partial F/\partial\rho=F_s\,\partial A/\partial\rho`.
 
 .. code-block:: python
 
-   A = jax.jit(lightcurve)(parameters, times, u1=0.5)
+   import matplotlib.pyplot as plt
 
+   A = mj.binary_lightcurve(parameters, times, u1=0.5)
    fig, axes = plt.subplots(2, 1, figsize=(7, 5), sharex=True,
                             layout="constrained")
    axes[0].plot(times, A, color="C0")
    axes[0].set_ylabel("Magnification")
    axes[1].axhline(0, color="0.8", linewidth=0.8)
-   axes[1].plot(times, jacobian[:, 6], color="C1")
+   axes[1].plot(times, jacobian["rho"], color="C1")
    axes[1].set(xlabel="Time (days)", ylabel=r"$\partial A / \partial\rho$")
    plt.show()
 
-.. figure:: _static/binary_radius_derivative.png
-   :alt: The binary light curve and its source-radius derivative, which is largest around the short caustic feature
-   :width: 100%
+.. _values-and-derivatives-in-one-call:
 
-   Sensitivity to source radius is concentrated around the caustic feature.
+Magnification and derivatives in one call
+-----------------------------------------
 
-For a flux model :math:`F=F_s A+F_b`, the derivative with respect to an event
-parameter is :math:`F_s\,\partial A/\partial p`.
-
-Values and derivatives in one call
-----------------------------------
-
-A fit usually needs both the light curve and its Jacobian. With
-``has_aux=True``, ``jacfwd`` differentiates the first return value and passes
-the second through unchanged. Returning the curve twice gives us both
-results from the same calculation:
+In a fit, the residuals and their Jacobian often require the same
+model evaluation. With ``has_aux=True``, JAX differentiates the first
+copy of ``A`` in ``return A, A`` and returns the second unchanged.
 
 .. code-block:: python
 
-   def with_value(p, times):
-       A = lightcurve(p, times, u1=0.5)
+   def with_value(parameters, times):
+       A = mj.binary_lightcurve(parameters, times, u1=0.5)
        return A, A
 
-   value_and_jacobian = jax.jit(jax.jacfwd(with_value, argnums=0, has_aux=True))
+   value_and_jacobian = jax.jit(jax.jacfwd(with_value, has_aux=True))
    jacobian, A = value_and_jacobian(parameters, times)
 
-For a triple lens, the same pattern applies with three additional parameters
-and ``make_triple_lightcurve``. The :doc:`examples/index` keep ``u1`` fixed
-and plot the seven binary and ten triple event derivatives, with complete
-scripts for both CPU and GPU.
+The :doc:`binary and triple examples <examples/index>` plot all seven
+binary or ten triple derivatives. See :doc:`working_with_jax` for
+compilation and GPU use.
+
+.. _cpu-crossing-derivatives:
+.. _how-the-image-boundaries-move:
+
+Derivatives of image boundary positions
+---------------------------------------
+
+In the :doc:`CPU finite-source integral <finite_source_cpu>`, the
+integration limits are the intersections of a line or ray with the
+image boundaries. Let :math:`\ell` be the distance along the line
+or ray and :math:`p` a parameter such as :math:`\rho`. At each
+intersection, the lens map :math:`\mathcal L` maps :math:`z(\ell)`
+to the limb of the source centred at :math:`w_c`,
+
+.. math::
+
+   H(\ell,p)=|\mathcal L(z(\ell))-w_c|^2-\rho^2=0.
+
+For a simple crossing, ``real_crossings`` in ``line_roots.py``
+differentiates this equation implicitly,
+
+.. math::
+
+   \frac{d\ell}{dp}=-\frac{\partial H/\partial p}{\partial H/\partial \ell}.
+
+At a tangency the roots merge and the denominator vanishes.
+The CPU differentiates through the selected cuts and panels.
+A small parameter change can alter that selection. Near a caustic,
+check derivatives against an independent calculation even if the
+:ref:`flux integrals have converged <cpu-convergence>`.

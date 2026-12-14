@@ -1,15 +1,22 @@
-"""Lens geometry shared by the CPU image-plane integration kernels."""
+"""Lens positions, deflections and image polynomials for the CPU solver.
+
+Positions are in Einstein-radius units relative to the centre of mass of
+the first two lenses. The polynomial solver can shift the origin locally
+to resolve small images close to a lens.
+"""
 
 from typing import NamedTuple
 
 import jax.numpy as jnp
 
-from microjax.lens_geometry import triple_lens_geometry
-from ..geometry import binary_geometry
+from microjax.lens_geometry import binary_geometry
+
 from ..coefficients import binary_quintic_coefficients
 
 
 class CpuLens(NamedTuple):
+    """Binary separation and mass ratio, plus one position and mass fraction per lens."""
+
     s: jnp.ndarray
     q: jnp.ndarray
     positions: jnp.ndarray
@@ -17,32 +24,49 @@ class CpuLens(NamedTuple):
 
 
 def binary_lens(s, q):
+    """Place lenses separated by ``s`` on the real axis, with ``q = m2/m1``."""
     geometry = binary_geometry(s, q)
     positions = jnp.asarray([-geometry.a, geometry.a]) + geometry.shifted
     masses = jnp.asarray([1.0 - geometry.e1, geometry.e1])
     return CpuLens(jnp.asarray(s), jnp.asarray(q), positions, masses)
 
 
-def triple_lens(s, q, q3, r3, psi):
-    geometry = triple_lens_geometry(s, q, q3, r3, psi)
+def triple_lens(s, q, geometry):
+    """Express all three positions relative to the centre of mass of lenses 1 and 2."""
     positions = jnp.asarray([-geometry.a, geometry.a, geometry.r3_complex]) + geometry.shifted
     masses = jnp.asarray([geometry.e2, geometry.e1, geometry.e3])
     return CpuLens(jnp.asarray(s), jnp.asarray(q), positions, masses)
 
 
 def lens_map(z, lens):
-    """Map public-frame image coordinates into the public source plane."""
+    """Map complex image positions to source positions of the same shape."""
     difference = jnp.conj(jnp.asarray(z)[..., None] - lens.positions)
     return z - jnp.sum(lens.masses / difference, axis=-1)
 
 
 def lens_shear(z, lens):
+    """Return the complex shear in ``dw = dz + shear * conj(dz)``.
+
+    The lens Jacobian has determinant ``1 - abs(shear)**2``, which vanishes
+    on a critical curve.
+    """
     difference = jnp.conj(jnp.asarray(z)[..., None] - lens.positions)
     return jnp.sum(lens.masses / difference**2, axis=-1)
 
 
+def other_lens_deflection(lens):
+    """Deflection at each lens position from all the other masses."""
+    diagonal = jnp.eye(lens.positions.size, dtype=bool)
+    separation = jnp.conj(lens.positions[:, None] - lens.positions[None, :])
+    terms = lens.masses[None, :] / jnp.where(diagonal, 1.0, separation)
+    return jnp.sum(jnp.where(diagonal, 0.0j, terms), axis=-1)
+
+
 def _polynomial_product_ascending(left, right):
-    """Multiply tiny polynomials, broadcasting leading axes and unrolling sums."""
+    """Multiply polynomials in ascending powers along the last axis.
+
+    Leading axes broadcast. The short coefficient sums unroll at trace time.
+    """
     terms = []
     for output_index in range(left.shape[-1] + right.shape[-1] - 1):
         products = [
@@ -58,22 +82,21 @@ def _polynomial_product_ascending(left, right):
 
 
 def source_polynomial(w, lens):
-    """Return descending source-image coefficients and the public image shift.
+    """Build the polynomial for the images of the source at ``w``.
 
-    Binary coefficients retain their mass-ratio-aware factorization. Triple
-    elimination is assembled about the lens nearest the source in its local
-    Einstein-radius scale. This resolves the relevant small image cluster
-    without subtracting large global monomials. A limb batch shares one origin.
-    The returned shift always restores the established public binary-COM frame.
+    The last axis holds coefficients in descending powers. Add the returned
+    shift to each root before testing it against the original lens equation.
+
+    The binary quintic is centred on the secondary to preserve small mass
+    terms. For a triple, compare the mean source position with each lens
+    mapped through the other two masses, in units of that lens's Einstein
+    radius. Expanding about the closest match reduces cancellation near
+    small images and gives all samples on a limb the same origin.
     """
     if lens.positions.shape[0] == 2:
         return binary_quintic_coefficients(w, s=lens.s, q=lens.q)
     w = jnp.asarray(w)
-    diagonal = jnp.eye(lens.positions.size, dtype=bool)
-    separation = jnp.conj(lens.positions[:, None] - lens.positions[None, :])
-    background = lens.positions - jnp.sum(
-        jnp.where(diagonal, 0.0j, lens.masses[None, :] / jnp.where(diagonal, 1.0, separation)), axis=-1
-    )
+    background = lens.positions - other_lens_deflection(lens)
     score = jnp.abs(jnp.mean(w) - background) ** 2 / lens.masses
     shifted = lens.positions[jnp.argmin(score)]
     multiply = _polynomial_product_ascending

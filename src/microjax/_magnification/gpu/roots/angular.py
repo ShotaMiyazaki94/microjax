@@ -1,9 +1,8 @@
-"""Resolution-free angular integration for binary and triple inverse ray shooting.
+"""Find the arcs of an image-plane ring that map inside the source.
 
-The production path solves the associated degree-six self-inversive polynomial
-and validates every unit-circle root.  A conservative interval-classification
-implementation is retained as an independent oracle and difficult-ring
-fallback building block.  Neither path accepts a dense angular grid length.
+The limb equation gives a self-inversive polynomial of degree six for
+a binary lens or eight for a triple lens. Its unit-circle roots split
+the ring into arcs. The sign at each midpoint selects the illuminated arcs.
 """
 
 from __future__ import annotations
@@ -27,15 +26,12 @@ ANGULAR_CAPACITY = 1
 ANGULAR_DEGENERATE = 2
 ANGULAR_ROOT_FAILURE = 4
 
-_INITIAL_CELLS = 16
-_CELL_CAPACITY = 64
-_MAX_DEPTH = 32
 _BINARY_INSIDE_INTERVAL_CAPACITY = 4
 _TRIPLE_INSIDE_INTERVAL_CAPACITY = 5
 
 
 class AngularMeasure(NamedTuple):
-    """Angular inside measure, its absolute bound, and a status bit mask."""
+    """Store the illuminated angle in radians, its estimated error, and status bits."""
 
     measure: Array
     error: Array
@@ -43,16 +39,32 @@ class AngularMeasure(NamedTuple):
 
 
 class AngularIntervals(NamedTuple):
-    """Fixed-shape inside intervals and boundary-root diagnostics."""
+    """Store the illuminated arcs and root diagnostics for one ring.
+
+    The first ``n_intervals`` rows contain pairs of angles in radians.
+    Unused rows are zero. The error estimates uncertainty in the total
+    angular width.
+    """
 
     intervals: Array
     n_intervals: Array
     error: Array
     status: Array
 
+    def total_width(self) -> Array:
+        """Sum the angular widths of the active arcs in radians."""
+        active = jnp.arange(self.intervals.shape[0]) < self.n_intervals
+        widths = self.intervals[:, 1] - self.intervals[:, 0]
+        return jnp.sum(jnp.where(active, widths, 0.0))
+
 
 def evaluate_fourier(coefficients: Array, theta: Array) -> Array:
-    """Evaluate a real trigonometric polynomial from positive modes."""
+    """Evaluate a real Fourier series at angles in radians.
+
+    The coefficients start with the constant term. Each positive mode
+    contributes twice its real part after rotation by its mode number
+    times ``theta``. The result has the shape of ``theta``.
+    """
 
     modes = jnp.arange(1, coefficients.shape[0], dtype=theta.dtype)
     oscillatory = coefficients[1:] * jnp.exp(1j * theta[..., None] * modes)
@@ -60,7 +72,7 @@ def evaluate_fourier(coefficients: Array, theta: Array) -> Array:
 
 
 def evaluate_fourier_derivative(coefficients: Array, theta: Array) -> Array:
-    """Evaluate the angular derivative of a real Fourier polynomial."""
+    """Return the angular slope of the boundary function at each candidate root."""
 
     modes = jnp.arange(1, coefficients.shape[0], dtype=theta.dtype)
     oscillatory = coefficients[1:] * jnp.exp(1j * theta[..., None] * modes)
@@ -68,7 +80,7 @@ def evaluate_fourier_derivative(coefficients: Array, theta: Array) -> Array:
 
 
 def evaluate_fourier_second_derivative(coefficients: Array, theta: Array) -> Array:
-    """Evaluate the second angular derivative of a real Fourier polynomial."""
+    """Return the second angular derivative for estimating errors near tangencies."""
 
     modes = jnp.arange(1, coefficients.shape[0], dtype=theta.dtype)
     oscillatory = coefficients[1:] * jnp.exp(1j * theta[..., None] * modes)
@@ -82,11 +94,11 @@ def _conditioned_root_angle_error(
     second_derivative: Array,
     eps: Array,
 ) -> Array:
-    """Estimate root-angle error in both simple and tangent regimes.
+    """Estimate angular uncertainty from the residual and coefficient padding.
 
-    Use the linear condition estimate for simple roots and the positive
-    quadratic solution near tangencies, where the linear estimate diverges.
-    Vanishing curvature falls back to the conservative linear value.
+    Near a tangent contact the slope can vanish. When curvature is resolved,
+    use the smaller of the linear estimate and the positive solution of the
+    quadratic approximation. Otherwise keep the regularized linear estimate.
     """
 
     uncertainty = residual + padding
@@ -107,15 +119,13 @@ def _reciprocal_pair_rescue(
     unit_candidate: Array,
     unit_tolerance: Array,
 ) -> Array:
-    """Promote a straddling near-unit reciprocal pair atomically.
+    """Identify near-unit reciprocal pairs split by the root tolerance.
 
-    A self-inversive polynomial has off-circle roots in pairs
-    ``z_j = 1 / conj(z_i)``.  Near a double contact, roundoff in the root solve
-    can put only one member inside the hard unit-circle threshold.  Accepting
-    that member alone creates a spurious odd root count.  Rescue both members
-    only when one already passed the ordinary threshold, both remain in a
-    narrow near-unit guard band, both polished angles satisfy the Fourier
-    level set, and the reciprocal relation is numerically resolved.
+    Off-circle roots occur in pairs related by ``z_j = 1 / conj(z_i)``.
+    Near a double contact, roundoff may leave just one member inside the
+    unit-circle tolerance and give a spurious odd crossing count. Accept
+    the pair together only when both roots are close to the circle, match
+    each other as nearest reciprocals, and pass the Fourier residual test.
     """
 
     reciprocal_error = jnp.abs(
@@ -162,7 +172,11 @@ def _angular_intervals_fourier_roots(
     robust_roots: bool = False,
     propagate_coefficient_padding: bool = True,
 ) -> AngularIntervals:
-    """Classify a ring, skipping root solve when its sign is uniform."""
+    """Classify a ring by its Fourier bounds before solving for crossings.
+
+    If the constant term dominates all oscillatory terms and the roundoff
+    allowance, its sign selects the whole angular range or no arcs.
+    """
 
     c = fourier.coefficients
     oscillatory_bound = 2.0 * jnp.sum(jnp.abs(c[1:]))
@@ -172,6 +186,7 @@ def _angular_intervals_fourier_roots(
     classified = entirely_inside | entirely_outside | (theta_max <= theta_min)
 
     def constant_result(_):
+        """Represent a uniformly illuminated or empty angular range without roots."""
         span_active = entirely_inside & (theta_max > theta_min)
         intervals = jnp.zeros((interval_capacity, 2), dtype=jnp.asarray(r).dtype)
         intervals = intervals.at[0].set(
@@ -189,6 +204,7 @@ def _angular_intervals_fourier_roots(
         )
 
     def solve_roots(_):
+        """Find the arcs when the Fourier bounds alone cannot classify the ring."""
         return _angular_intervals_fourier_roots_impl(
             fourier,
             r,
@@ -211,7 +227,13 @@ def _angular_intervals_fourier_roots_impl(
     robust_roots: bool = False,
     propagate_coefficient_padding: bool = True,
 ) -> AngularIntervals:
-    """Classify intervals from a validated self-inversive Fourier polynomial."""
+    """Recover the illuminated arcs from validated unit-circle roots.
+
+    Polish the candidate angles against the original Fourier series.
+    Check the crossing count against parity and sampled sign changes.
+    Test the sign between successive roots and merge adjacent inside arcs
+    so a tangent contact within an image adds no artificial edge error.
+    """
 
     c = fourier.coefficients
     polynomial = jnp.concatenate((c[:0:-1], c[:1], jnp.conjugate(c[1:])))
@@ -238,6 +260,7 @@ def _angular_intervals_fourier_roots_impl(
     theta = jnp.mod(jnp.angle(roots), 2.0 * jnp.pi)
 
     def polish(_, angles):
+        """Keep the trial angle with the smallest residual among damped Newton steps."""
         value = evaluate_fourier(c, angles)
         derivative = evaluate_fourier_derivative(c, angles)
         safe = jnp.abs(derivative) > 16.0 * eps
@@ -408,7 +431,6 @@ def angular_intervals_binary_roots(
     w_center_shifted: complex,
     rho: float,
     shifted: float,
-    cell_tolerance: float,
     *,
     a: float,
     e1: float,
@@ -416,16 +438,14 @@ def angular_intervals_binary_roots(
     chart_center: complex = 0.0 + 0.0j,
     propagate_coefficient_padding: bool = True,
 ) -> AngularIntervals:
-    """Return inside intervals from the degree-six boundary polynomial roots.
+    """Find binary image arcs in ``[theta_min, theta_max]`` on one ring.
 
-    The self-inversive polynomial is obtained directly from the degree-three
-    Fourier coefficients. All roots are solved in a fixed shape, polished
-    against the original Fourier level set, and validated before they
-    partition the requested angular interval. ``cell_tolerance`` remains in
-    the common interface but does not select a sampling resolution.
+    Measure ``chart_center`` from the binary centre of mass and
+    ``w_center_shifted`` from the lens midpoint. Solve the sixth-degree
+    limb polynomial and return the arc limits in radians together with
+    an error estimate and status bits.
     """
 
-    del cell_tolerance
     fourier = binary_level_set_fourier(
         r,
         w_center_shifted,
@@ -453,7 +473,6 @@ def angular_intervals_triple_roots(
     w_center_shifted: complex,
     rho: float,
     shifted: complex,
-    cell_tolerance: float,
     *,
     a: float,
     e1: float,
@@ -461,9 +480,13 @@ def angular_intervals_triple_roots(
     r3_complex: complex,
     chart_center: complex = 0.0 + 0.0j,
 ) -> AngularIntervals:
-    """Return inside intervals from the degree-eight triple boundary roots."""
+    """Find triple-lens image arcs in ``[theta_min, theta_max]`` on one ring.
 
-    del cell_tolerance
+    The ring centre is relative to the binary centre of mass. The source
+    and third lens use the binary midpoint frame. The eighth-degree limb
+    polynomial gives the candidate endpoints in radians.
+    """
+
     fourier = triple_level_set_fourier(
         r,
         w_center_shifted,
@@ -491,7 +514,6 @@ def angular_measure_binary_roots(
     w_center_shifted: complex,
     rho: float,
     shifted: float,
-    cell_tolerance: float,
     *,
     a: float,
     e1: float,
@@ -499,7 +521,7 @@ def angular_measure_binary_roots(
     chart_center: complex = 0.0 + 0.0j,
     propagate_coefficient_padding: bool = True,
 ) -> AngularMeasure:
-    """Integrate angular width from validated boundary-root intervals."""
+    """Sum the illuminated angle in radians on a binary-lens ring and retain diagnostics."""
 
     result = angular_intervals_binary_roots(
         r,
@@ -508,17 +530,13 @@ def angular_measure_binary_roots(
         w_center_shifted,
         rho,
         shifted,
-        cell_tolerance,
         a=a,
         e1=e1,
         robust_roots=robust_roots,
         chart_center=chart_center,
         propagate_coefficient_padding=propagate_coefficient_padding,
     )
-    active = jnp.arange(_BINARY_INSIDE_INTERVAL_CAPACITY) < result.n_intervals
-    widths = result.intervals[:, 1] - result.intervals[:, 0]
-    measure = jnp.sum(jnp.where(active, widths, 0.0))
-    return AngularMeasure(measure, result.error, result.status)
+    return AngularMeasure(result.total_width(), result.error, result.status)
 
 
 def angular_measure_triple_roots(
@@ -528,7 +546,6 @@ def angular_measure_triple_roots(
     w_center_shifted: complex,
     rho: float,
     shifted: complex,
-    cell_tolerance: float,
     *,
     a: float,
     e1: float,
@@ -536,7 +553,7 @@ def angular_measure_triple_roots(
     r3_complex: complex,
     chart_center: complex = 0.0 + 0.0j,
 ) -> AngularMeasure:
-    """Integrate triple-lens angular width from validated boundary roots."""
+    """Sum the illuminated angle in radians on a triple-lens ring and retain diagnostics."""
 
     result = angular_intervals_triple_roots(
         r,
@@ -545,14 +562,10 @@ def angular_measure_triple_roots(
         w_center_shifted,
         rho,
         shifted,
-        cell_tolerance,
         a=a,
         e1=e1,
         e2=e2,
         r3_complex=r3_complex,
         chart_center=chart_center,
     )
-    active = jnp.arange(_TRIPLE_INSIDE_INTERVAL_CAPACITY) < result.n_intervals
-    widths = result.intervals[:, 1] - result.intervals[:, 0]
-    measure = jnp.sum(jnp.where(active, widths, 0.0))
-    return AngularMeasure(measure, result.error, result.status)
+    return AngularMeasure(result.total_width(), result.error, result.status)

@@ -1,12 +1,8 @@
-"""Build topology-preserving radial support from tracked image limbs.
+"""Find the radial intervals that cover the images of a circular source.
 
-The legacy dense angular grid needed small rectangles in ``(r, theta)`` to
-avoid evaluating mostly empty pixels.  Once the angular source boundary is
-solved exactly on every ring, angular rectangles are unnecessary and can even
-drop a disconnected image component.  This module instead projects every
-sampled source-limb root slot onto radius and returns the union of those radial
-intervals.  Local-chart grouping belongs here because it partitions image
-geometry before any quadrature rule is selected.
+Tracking roots along the limb reveals where the radius of each image
+turns around. Splitting there lets radial quadrature resolve rings on
+which illuminated arcs first appear, merge, or disappear.
 """
 
 from __future__ import annotations
@@ -39,7 +35,12 @@ _BINARY_ASSIGNMENT_PERMUTATIONS = jnp.asarray(tuple(permutations(range(5))), dty
 
 
 class RadialTopology(NamedTuple):
-    """Fixed-shape topology intervals and construction diagnostics."""
+    """Store radial limits and diagnostics for one integration pass.
+
+    The first ``n_intervals`` rows of ``intervals`` hold lower and upper radii.
+    The raw counts record the number of candidate breaks before coarsening
+    and the number of intervals before truncation. Check ``status`` for overflow.
+    """
 
     intervals: Array
     n_intervals: Array
@@ -49,7 +50,12 @@ class RadialTopology(NamedTuple):
 
 
 def _match_limb_root_indices(previous_roots, previous_mask, roots, mask):
-    """Return a stable continuation assignment for one limb sample."""
+    """Permute one set of roots to continue the previous limb sample.
+
+    For five binary roots, minimize changes in physical status first and
+    total displacement second. For larger sets, match each root to the
+    nearest unused candidate.
+    """
 
     if previous_roots.shape[0] != 5:
         return match_points(previous_roots, roots)
@@ -71,14 +77,12 @@ def _match_limb_root_indices(previous_roots, previous_mask, roots, mask):
 
 
 def track_limb_images(image_limb: Array, mask_limb: Array) -> Tuple[Array, Array]:
-    """Match polynomial roots between adjacent source-limb samples.
+    """Put successive limb solutions in the same branch order.
 
-    Point-source roots have no public ordering guarantee.  Nearest-neighbour
-    continuation prevents a change in root ordering from turning two compact
-    image branches into one artificially broad radial interval.  All roots,
-    including temporarily non-physical ones, participate in the matching;
-    ``mask_limb`` is permuted by the same indices and remains the authority for
-    which samples bound the finite-source preimage.
+    Both inputs and outputs have shape ``(n_roots, n_samples)``. Reorder
+    the mask along with the roots so a change in polynomial root order
+    does not create a spurious jump in image radius. Nonphysical roots
+    participate in matching but remain masked for integration.
     """
 
     if image_limb.ndim != 2 or mask_limb.shape != image_limb.shape:
@@ -90,6 +94,7 @@ def track_limb_images(image_limb: Array, mask_limb: Array) -> Tuple[Array, Array
     first_mask = masks_by_sample[0]
 
     def match_sample(previous, sample):
+        """Use the reordered roots and mask as the reference for the next angle."""
         previous_roots, previous_mask = previous
         roots, mask = sample
         indices = _match_limb_root_indices(previous_roots, previous_mask, roots, mask)
@@ -116,14 +121,12 @@ def _lens_branch_margin(
     lens_masses: Array,
     radial_origin: Array = 0.0 + 0.0j,
 ) -> Array:
-    """Estimate image-plane motion between adjacent source-limb samples.
+    """Estimate the largest radial step along each image branch.
 
-    A fixed multiple of ``rho`` is not an image-plane distance near a caustic.
-    Implicit differentiation of the point-lens equation supplies ``dz/dphi``
-    along the circular source limb for any fixed lens-position/mass arrays.
-    One full sample-step of the largest finite radial speed on each tracked
-    image branch is retained as a support margin; the historical scalar margin
-    remains a lower bound.
+    Differentiate the lens equation in the midpoint frame, then project
+    the image motion onto the radius from ``radial_origin``. Return one limb
+    angle step times the largest finite radial speed on each branch.
+    This estimates how far a sampled boundary could miss an extremum.
     """
 
     real_dtype = image_limb.real.dtype
@@ -159,7 +162,11 @@ def _lens_branch_margin(
 
 
 def _merge_radial_intervals(lower: Array, upper: Array, active: Array) -> Array:
-    """Return a fixed-shape sorted union of radial intervals."""
+    """Merge overlapping or touching active intervals in order of radius.
+
+    The output has one row per input interval, with unused rows padded
+    by pairs of zeros.
+    """
 
     capacity = lower.shape[0]
     sort_key = jnp.where(active, lower, jnp.inf)
@@ -170,21 +177,25 @@ def _merge_radial_intervals(lower: Array, upper: Array, active: Array) -> Array:
     output = jnp.zeros((capacity, 2), dtype=lower.dtype)
 
     def merge_one(state, interval):
+        """Add one active interval to the sorted union held by the scan."""
         regions, count = state
         lo, hi, is_active = interval
 
         def insert_or_merge(current):
+            """Only the last output interval can overlap the next sorted input."""
             current_regions, current_count = current
             last_index = jnp.maximum(current_count - 1, 0)
             last = current_regions[last_index]
             overlaps = (current_count > 0) & (lo <= last[1])
 
             def merge(values):
+                """Extend the last interval without changing the count."""
                 regions_, count_ = values
                 updated = jnp.asarray([regions_[last_index, 0], jnp.maximum(last[1], hi)])
                 return regions_.at[last_index].set(updated), count_
 
             def append(values):
+                """Start a new interval after a gap in radial coverage."""
                 regions_, count_ = values
                 regions_ = regions_.at[count_].set(jnp.asarray([lo, hi]))
                 return regions_, count_ + jnp.int32(1)
@@ -203,12 +214,11 @@ def _merge_radial_intervals(lower: Array, upper: Array, active: Array) -> Array:
 
 
 def _polish_sampled_turning_radii(radii: Array, turning: Array, scale: Array) -> Array:
-    """Place sampled radial extrema at the vertex of a local parabola.
+    """Interpolate a radial extremum from three equally spaced limb angles.
 
-    The source-limb samples are uniformly spaced in angle. A three-point
-    vertex estimate therefore removes the leading sampling offset without a
-    new lens solve. Only certified interior turning points are changed; flat
-    or extrapolated fits retain the sampled radius.
+    Use the vertex of a local parabola when the curvature is resolved and
+    the vertex lies between the neighbouring samples. Otherwise keep the
+    sampled radius.
     """
 
     previous = jnp.roll(radii, 1, axis=1)
@@ -230,7 +240,12 @@ def _regions_from_samples(
     origin_inside: Array,
     branch_margin: Array | None = None,
 ) -> Array:
-    """Project sampled root slots and merge their radial ranges."""
+    """Return the union of padded radial ranges in the chosen coordinates.
+
+    Transient images with identical validity masks can form a fold pair.
+    Span both traces to include the region between them. If the chart
+    origin maps inside the source, extend the innermost range to zero.
+    """
 
     radii = jnp.abs(image_samples)
     finite = jnp.isfinite(radii)
@@ -289,32 +304,22 @@ def define_radial_topology(
     breakpoint_capacity: int = _BREAKPOINT_CAPACITY,
     interval_capacity: int = RADIAL_INTERVAL_CAPACITY,
 ) -> RadialTopology:
-    """Split radial support at every sampled topology-changing extremum.
+    """Split image support into radial intervals for quadrature.
 
-    Besides the outer support ranges, local radial extrema of each sampled root
-    slot and endpoints of valid-mask segments are retained.  At
-    these radii angular image intervals are born, merge, or disappear, and the
-    radial area integrand has square-root endpoint behaviour.  Supplying all of
-    them to the quadrature is what makes a low-order endpoint transform reliable
-    for caustic-crossing finite sources.
+    ``image_limb`` and ``mask_limb`` have one row per root and one column
+    per source angle. Measure radii from ``radial_origin``, in the same
+    frame as the images. Branch extrema and endpoints of physical segments
+    mark possible changes in the number of arcs on a ring.
 
-    If raw sampled breakpoints exceed capacity, the topology is conservatively
-    coarsened to one global min/max pair per branch so that a bounded comparison
-    value can still be evaluated, and ``RADIAL_CAPACITY`` is set.  The bit must
-    not be silently discarded: the binary production path clears it only after
-    a larger fixed-shape kernel at nested limb sampling is status-clean and
-    agrees within the public error budget.  Structural interval overflow is
-    likewise explicit.  The limits are algorithmic fixed buffers, not accuracy
-    resolutions exposed to users.
+    Pad each range by at least ``margin_r * rho``. To estimate extra padding
+    from the lens Jacobian, pass ``(shifted, lens_positions, lens_masses)``
+    in ``lens_margin_parameters`` with positions in the midpoint frame.
+    The binary shorthand takes ``(shifted, a, e1)``. Finite entries in
+    ``turning_radii_override`` replace interpolated extrema in tracked order.
 
-    ``lens_margin_parameters`` provides the centre-of-mass displacement,
-    midpoint-frame lens positions, and mass fractions for the generic implicit
-    image-motion guard. ``binary_margin_parameters`` remains as a compatibility
-    shorthand and produces the same two-lens arrays.
-
-    ``turning_radii_override`` may replace sampled parabolic vertices with
-    exact radial tangencies in the original ``image_limb`` layout. Non-finite
-    entries leave the ordinary sampled estimate unchanged.
+    If the breakpoints overflow, keep only the global extrema of each
+    branch. Either breakpoint or interval overflow sets ``RADIAL_CAPACITY``.
+    A nonfinite trace or a trace with no physical image sets ``RADIAL_TOPOLOGY``.
     """
 
     if track_roots:

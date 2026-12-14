@@ -1,4 +1,9 @@
-"""Fixed Newton solves for projection tangencies and critical crossings."""
+"""Locate tangencies and critical-curve crossings on the images of the limb.
+
+A tangency can create or remove a pair of intersections with a strip.
+Two images can also merge at a critical curve. Both events supply
+boundaries for the outer quadrature.
+"""
 
 from __future__ import annotations
 from functools import partial
@@ -13,6 +18,8 @@ Array = jnp.ndarray
 
 
 class _CriticalEventImages(NamedTuple):
+    """Images at a probe phase and the two candidate critical points, each with a mask."""
+
     images: Array
     physical_mask: Array
     critical_images: Array
@@ -28,7 +35,12 @@ def _event_equations(
     critical: bool,
     axis: complex | Array,
 ) -> Array:
-    """Combine the source boundary with a fold or projection tangency."""
+    """Return two residuals for an image position ``xy = (x, y)``.
+
+    The first vanishes when the image maps to the limb. At a critical point
+    the lens Jacobian determinant also vanishes. For a strip tangency,
+    require zero change in the limb constraint perpendicular to ``axis``.
+    """
 
     z = xy[0] + 1j * xy[1]
     mapped = lens_map(z, lens) - w_center
@@ -54,15 +66,21 @@ def _refine_support_events(
     critical: bool,
     axis: complex | Array = 1 + 0j,
 ) -> tuple[Array, Array]:
-    """Use one fixed Newton schedule with a nearest-pole trust radius."""
+    """Refine complex image seeds and return positions and a convergence mask.
+
+    All seeds take sixteen Newton iterations. Both final residuals must be
+    small for a finite position to qualify as a boundary.
+    """
 
     def equations(xy: Array) -> Array:
+        """Hold the lens and source fixed while Newton's method varies the image position."""
         return _event_equations(xy, w_center, rho, lens, critical=critical, axis=axis)
 
     jacobian = jax.jacfwd(equations)
     xy = jnp.stack([seeds.real, seeds.imag], axis=-1)
 
     def step(_: int, xy: Array) -> Array:
+        """Solve the two linearised equations and limit each step near lens poles."""
         f = jax.vmap(equations)(xy)
         j = jax.vmap(jacobian)(xy)
         det = j[:, 0, 0] * j[:, 1, 1] - j[:, 1, 0] * j[:, 0, 1]
@@ -94,7 +112,13 @@ def _critical_event_image_seeds(
     rho: Array,
     lens,
 ) -> _CriticalEventImages:
-    """Probe one phase between two continuously resolved fold crossings."""
+    """Probe for a fold crossing pair between sampled limb phases.
+
+    At the phase with the smallest rejected-root residual, use the two
+    best rejected roots to seed critical points. If they map to distinct
+    limb phases, solve for images halfway along the shorter arc. This
+    can expose a pair missed by the original trace.
+    """
 
     n_limb = image_limb.shape[1]
     phases = 2 * jnp.pi * jnp.arange(n_limb) / n_limb
@@ -131,7 +155,11 @@ def _critical_event_image_seeds(
 
 
 def _observed_critical_events(trace, w_center, rho, lens):
-    """Refine physical branch ends into critical/source-limb crossings."""
+    """Refine observed branch ends where the physical image count changes.
+
+    Return candidate critical positions, a validity mask and a flag for
+    more branch ends than the fixed seed array can hold.
+    """
 
     image_limb = trace.image_limb
     counts = trace.image_counts

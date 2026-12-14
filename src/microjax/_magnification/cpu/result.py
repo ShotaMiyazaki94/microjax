@@ -1,11 +1,16 @@
-"""Value and structural status returned by the CPU solver."""
+"""CPU magnifications and the warning bits carried through the integration."""
 
 from typing import NamedTuple
 import jax
 
 
 class CpuMagnificationResult(NamedTuple):
-    """Magnification and structural status, with one entry per source position."""
+    """Magnification and an integer status for each source position.
+
+    A nonzero ``status`` combines warnings about the image geometry, roots
+    or numerical result. The solver retains the computed magnification.
+    A zero status gives no bound on its error.
+    """
 
     magnification: jax.Array
     status: jax.Array

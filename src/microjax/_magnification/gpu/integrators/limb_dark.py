@@ -1,4 +1,4 @@
-"""Linear limb-darkening adapter for the radial-profile integrator."""
+"""Apply linear limb darkening to a binary or triple finite-source integral."""
 
 from typing import Optional, Union
 
@@ -16,7 +16,7 @@ def mag_limb_dark_boundary(
     s: float,
     q: float,
     q3: Optional[float] = None,
-    r3: Optional[float] = None,
+    s3: Optional[float] = None,
     psi: Optional[float] = None,
     nlenses: int = 2,
     u1: float = 0.0,
@@ -41,11 +41,18 @@ def mag_limb_dark_boundary(
     _compact_local_chart: bool = False,
     _radial_interval_capacity: int = 64,
 ) -> Union[Array, BoundaryMagnificationResult]:
-    """Linear limb-darkening through the generic radial-profile backend."""
+    """Compute magnification for one source with linear coefficient ``u1``.
+
+    The source centre is relative to the binary centre of mass. Normalize
+    the profile to unit flux over the unit disk, so the unlensed flux at
+    radius ``rho`` is ``rho**2``. Set ``return_info`` to include the absolute
+    error estimate and status bits.
+    """
 
     u1_array = jnp.asarray(u1)
 
     def intensity(distance_over_rho):
+        """Evaluate the unit-flux profile at a radius measured in units of rho."""
         return linear_limb_intensity(distance_over_rho, u1=u1_array)
 
     return mag_radial_profile_boundary(
@@ -56,7 +63,7 @@ def mag_limb_dark_boundary(
         s=s,
         q=q,
         q3=q3,
-        r3=r3,
+        s3=s3,
         psi=psi,
         nlenses=nlenses,
         Nlimb=Nlimb,

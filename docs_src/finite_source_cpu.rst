@@ -1,20 +1,40 @@
-How the CPU computes finite-source magnification
-================================================
+.. _how-the-cpu-computes-finite-source-magnification:
 
-The magnification of a star is the total flux in its images divided by its
-unlensed flux. Where the point-source magnification varies smoothly across
-the star, the CPU can approximate this ratio with a multipole expansion.
-Near a caustic it may need the full integral. It then traces the images
-of the stellar limb, cuts the images into strips, and adds up the light
-in those strips.
+Finite-source magnification on the CPU
+======================================
+
+At each epoch, microJAX estimates the magnification :math:`A(t)` from
+a multipole expansion about the source centre. If the correction is
+too large or a caustic is nearby, the solver integrates the surface
+brightness over the images.
 
 .. figure:: _static/finite_source_flow.svg
    :alt: If the multipole checks pass, return the approximate magnification. Otherwise find both image coordinates for each sampled limb point. Choose Cartesian or polar cuts and solve for one real coordinate along each cut to find its boundary crossings. Integrate the light along and across the cuts and divide by the unlensed flux.
    :width: 550px
 
-   The CPU makes this decision at each source position. The example on
-   the downward branch follows one long arc from its outline to its
-   contribution to the flux of all five images.
+   Both binary and triple lenses follow these steps. The
+   :doc:`implementation details <finite_source_implementation>` give
+   the numerical tests and quadrature rules.
+
+.. _from-an-observation-time-to-a-source-disk:
+
+Binary lens and source trajectory
+---------------------------------
+
+Consider a static binary with separation :math:`s=1` and mass ratio
+:math:`q=0.3`. The star has radius :math:`\rho=0.05` and linear
+limb-darkening coefficient :math:`u_1=0.5`. Its centre moves parallel
+to the binary axis (:math:`\alpha=0`),
+
+.. math::
+
+   w_c(t) = \frac{t-t_0}{t_E} + i u_0.
+
+Here :math:`t_0=0`, :math:`t_E=10` days and :math:`u_0=0.04`.
+The :ref:`example code <reproduce-the-binary-example>` evaluates this
+:doc:`trajectory <coordinates>` at two epochs. The solver uses the
+multipole approximation on day 10 and image-plane integration on
+day −0.6.
 
 The lens equation and the flux ratio
 ------------------------------------
@@ -26,18 +46,18 @@ through the lens equation
 
    w=\mathcal L(z)=z-\sum_{j=1}^{N}\frac{\epsilon_j}{\bar z-\bar z_j}.
 
-Lens :math:`j` has position :math:`z_j` and mass fraction :math:`\epsilon_j`.
-The bar denotes complex conjugation. Coordinates are in units of the
-angular Einstein radius of the total mass, measured from the centre of
-mass of the first two lenses.
+Here :math:`z_j` and :math:`\epsilon_j` are the position and mass
+fraction of lens :math:`j` among :math:`N` lenses. The bar denotes
+complex conjugation. Positions are measured
+from the centre of mass of the first two lenses in units of the
+Einstein radius of the total mass.
 
-Let :math:`S` be the stellar disk, with centre :math:`w_c`, radius
-:math:`\rho`, surface brightness :math:`I(w)`, and unlensed flux
-:math:`F_{\rm source}=\int_S I(w)\,d^2w`. In the source plane each
-point contributes its brightness times its total unsigned point-source
-magnification :math:`A_{\rm ps}(w)`. In the image plane, surface
-brightness is conserved. Integrating over all image regions
-:math:`\Omega` therefore gives the same magnification.
+For a point source, summing over the physical images gives
+:math:`A_{\rm ps}(w)=\sum_i 1/|\det D\mathcal L(z_i)|`.
+Let :math:`S` be the source disk and :math:`\Omega` the union of its
+images. For surface brightness :math:`I(w)`, the unlensed flux is
+:math:`F_{\rm source}=\int_S I(w)\,d^2w`. Conservation of surface
+brightness gives
 
 .. math::
 
@@ -48,34 +68,36 @@ brightness is conserved. Integrating over all image regions
         && \text{(image plane)} .
    \end{aligned}
 
-The multipole expansion approximates the first integral. The full solver
-evaluates the second. For a uniform star this is simply the combined
-area of the images divided by :math:`\pi\rho^2`.
+The solver uses the second expression. The image area already
+accounts for the local magnification. Images of either parity
+contribute positive flux.
 
 1. Test the multipole approximation
 -----------------------------------
 
-The CPU solves for the images of the source centre and evaluates the
-quadrupole and hexadecapole corrections there. For a uniform disk it
-sums their absolute contributions and divides by the approximate
-magnification (with a denominator of at least one). It accepts the
-approximation when this ratio is at most 0.1% and the caustic proximity
-checks pass. The returned value includes the requested limb darkening.
+Derivatives of the lens map at the images of the source centre
+:math:`w_c` give the quadrupole (:math:`\rho^2`) and hexadecapole
+(:math:`\rho^4`) corrections to :math:`A_{\rm ps}(w_c)`. Even when
+these corrections are small, part of the source can cross a caustic
+and produce two additional images.
 
-Consider a binary with separation :math:`s=1`, mass ratio :math:`q=0.3`,
-and a star of radius :math:`\rho=0.05`. Far from the caustic the
-approximation passes. Close to a fold the correction ratio reaches
-about 7%, so the CPU takes the full integration path. We follow the
-star at this position below.
+The solver checks both the :ref:`relative correction and proximity
+to caustics <cpu-multipole-test>`. The checks assume a uniform disk.
+The magnifications below include limb darkening (:math:`u_1=0.5`).
+
+* **Day 10.** At :math:`w_c=1+0.04i` the correction is about 0.025%.
+  The multipole estimate :math:`A\simeq1.45` passes both checks.
+* **Day −0.6.** At :math:`w_c=-0.06+0.04i` the correction is about
+  6.7%, above the 0.1% threshold. The solver rejects the multipole
+  estimate of 10.05. Steps 2–6 give :math:`A\simeq10.14` by
+  image-plane integration.
 
 2. Trace the source limb
 ------------------------
 
-Start at the blue point on the right-hand edge of the star. Its five
-images are the five blue points in the image plane. Moving around the
-stellar limb through a phase :math:`\phi` moves each image point
-along its own outline. At each phase the solver knows the source point
-and solves for **both image coordinates**.
+For the source on day −0.6, the solver samples 112 equally spaced
+angles :math:`\phi` around the source limb. At each angle it solves
+for the image positions :math:`z=x+iy` that satisfy
 
 .. math::
 
@@ -85,91 +107,73 @@ and solves for **both image coordinates**.
    :alt: The source disk lies just inside a caustic. One blue point on its rim maps to five blue points in the image plane. Open circles along the source rim and the long left arc show corresponding limb samples.
    :width: 100%
 
-   The open circles show a subset of the sampled limb points and their
-   images on the left arc. Both planes use the same brightness scale.
-   The two smallest images are enlarged in the insets.
+   The blue point on the limb has five images. Open circles show
+   selected limb points and their images on the left arc. The insets
+   enlarge the two smallest images.
 
-Here all five images persist for a full turn around the limb. A change
-in image count during the trace supplies :ref:`additional integration
-limits at a fold <finite-source-fold>`.
+To :ref:`track the roots <cpu-limb-trace>`, the solver uses the roots
+at one limb angle as initial values for the next. Physical roots map
+back to the sampled limb point. In this example, each limb point has
+five images. A change in image count helps locate
+:ref:`fold crossings <finite-source-fold>`.
 
-3. Choose how to slice the images
----------------------------------
+.. _choose-how-to-slice-the-images:
 
-Choosing a cut fixes one of the two image coordinates. On a vertical
-line at fixed :math:`x`, the CPU solves for the heights :math:`y` that
-map to the stellar limb. On a ray at fixed :math:`\theta`, it solves
-for the radii :math:`r` that do so. In either case the boundary solve
-has **one real unknown**.
+3. Select the integration coordinates
+-------------------------------------
+
+The solver uses the sampled image positions to choose parallel
+lines or radial rays as integration cuts. It finds the intersections
+of each cut with the image boundaries without constructing a closed
+contour for each image.
+
+* **Cartesian cut (left).** At fixed :math:`x`, solve for the
+  values of :math:`y` that map to the source limb.
+* **Polar cut (right).** At fixed image-plane angle :math:`\theta`,
+  solve for the radii :math:`r` that map to the limb.
 
 .. figure:: _static/finite_source_slices.png
    :alt: A vertical line at fixed x and a ray at 200 degrees cut the same arc. Open circles delimit the part inside the image. Two dashed rays touch the ends of the arc.
    :width: 100%
 
-   The solid segment between the circles lies inside the image.
-   The dashed rays just graze the two ends of the arc. Image angles are
-   measured counterclockwise from the positive real axis.
+   The blue segments lie inside the same image. The dashed rays
+   are tangent to the ends of the arc. The ray angle :math:`\theta`
+   is measured counterclockwise from the positive real axis.
 
-The CPU chooses one coordinate system for all the images at a given
-source position. Cartesian strips are the default. Along each outline,
-the solver compares the tangential distance between successive points
-with their change in radius. It also checks how well the trace resolves
-the points where an outline turns back in :math:`x` or :math:`y`.
-Here the motion is mainly tangential.
-The CPU chooses polar cuts, so each ray crosses the narrow dimension
-of the arc and the angle varies along its length.
+.. _finite-source-chart:
 
-4. Locate the limits of each image
-----------------------------------
+The solver uses :ref:`one coordinate system <cpu-coordinate-rule>`
+for all images at a given epoch. Cartesian strips are suitable for
+compact images. Here the total tangential displacement along the
+sampled image boundaries is 6.46 times the radial displacement.
+The solver selects polar rays, which cross the width of the arc.
+
+.. _locate-the-limits-of-each-image:
+
+4. Find the integration limits
+------------------------------
 
 Angular limits of the arc
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The dashed tangent rays bracket the angles that reach the arc. Near
-each end the limb trace supplies a starting point. At the limiting
-angle the ray's entry and exit coincide. The solver uses this condition
-to refine each tangent. An arc tip can fall between sampled limb points,
-and its refined angle tells the integrator where to start or stop
-placing rays.
+The tips of the left arc fall between sampled limb points. Near each
+tip, the solver finds the tangent ray where entry and exit coincide,
+at :math:`175.55^\circ` and :math:`225.88^\circ`.
 
-.. _when-the-limb-crosses-a-fold:
-.. _finite-source-fold:
+Tangent rays from all images, quadrant boundaries and fold crossings
+divide the angular range into intervals. An interval is occupied if
+it contains a sampled image point or if its central ray intersects an
+image. The left arc spans two intervals, separated at
+:math:`180^\circ`.
 
-Splitting the angular integral at a fold
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Move the same star until a small part of its disk lies on the
-five-image side of a fold. The CPU now records a change from three
-images to five and back as it traces the limb. At each change,
-the ends of the extra two tracks give starting positions for a solve
-in the image plane. The solver finds the point :math:`z_f` on the
-critical curve (:math:`\det D\mathcal L(z_f)=0`) that maps to the
-stellar limb (:math:`|\mathcal L(z_f)-w_c|=\rho`).
-
-.. figure:: _static/finite_source_fold.png
-   :alt: Open circles mark source-limb samples with five images between caustic crossings A and B. On the plot of image radius against ray angle, the corresponding critical points are on the outline of the extra pair. Vertical dotted lines pass through the shaded images at those angles.
-   :width: 100%
-
-   Open circles show sampled limb points with five images. A and B
-   mark the refined crossings in both planes. On the right, a vertical
-   line is one ray at fixed :math:`\theta`. Its length inside the
-   shaded region gives the radial thickness of the fold images.
-
-The CPU selects polar cuts for this source. It adds the image angles
-:math:`\theta_f=\arg z_f` of A and B to the tangent angles that
-divide the outer integral. Both dotted
-lines pass through illuminated area. Within each occupied angular
-interval the CPU finds the illuminated radial segments on each ray.
-Both images of the pair contribute positive area to the same brightness
-integral as the three persistent images.
+.. _cpu-fixed-angle:
 
 Intersections on one ray
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-Return to the :math:`200^\circ` cut of the original five-image example.
-Hold :math:`\theta` fixed **in the image plane** and vary
-:math:`r\geq 0`. Substitution in the lens equation gives the path of
-that ray in the source plane.
+The :math:`200^\circ` ray in the figure lies between two of the rays
+sampled in step 5. At fixed :math:`\theta` in the image plane, the
+corresponding source position is
 
 .. math::
 
@@ -177,62 +181,118 @@ that ray in the source plane.
      = r e^{i\theta} -
        \sum_{j=1}^N\frac{\epsilon_j}{r e^{-i\theta}-\bar z_j}.
 
-During the limb trace the source phase :math:`\phi` was given. Here
-the ray can meet the image of *any* limb point. Taking the squared
-modulus of :math:`w_\theta(r)-w_c=\rho e^{i\phi}` eliminates
-:math:`\phi` and gives one real equation for :math:`r`.
+The source limb angle :math:`\phi` at each intersection is unknown.
+Taking the squared modulus of
+:math:`w_\theta(r)-w_c=\rho e^{i\phi}` eliminates :math:`\phi`,
+leaving :ref:`one real equation <cpu-boundary-roots>` for :math:`r`,
 
 .. math::
 
    H_\theta(r)=|w_\theta(r)-w_c|^2-\rho^2=0.
 
-The entry and exit radii generally map to different points on the
-stellar limb. The CPU sorts the physical roots and tests each interval
-at its midpoint. Where :math:`H_\theta<0`,
-the ray maps inside the star and the interval contributes light.
-A ray crossing several images can contribute several such intervals.
+Where :math:`H_\theta(r)<0` the ray maps inside the star. The
+:math:`200^\circ` ray enters the arc at :math:`r_{\rm in}\simeq 1.044`
+and leaves it at :math:`r_{\rm out}\simeq 1.091`.
+
+.. _finite-source-segments:
+.. _when-one-ray-crosses-two-images:
+
+Intersections with two images
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ray at :math:`\theta=0^\circ` passes through both small images
+to the right of the origin. This ray lies on an interval boundary
+and is used here as a test cut.
+
+.. figure:: _static/finite_source_segments.png
+   :alt: A horizontal ray crosses two images. Four blue circles mark the endpoints of two disjoint blue segments. The break in the horizontal axis omits most of the empty space between the images.
+   :width: 100%
+
+   The red circles come from the limb trace. The four blue circles
+   mark roots of the boundary equation. Here :math:`x=r`. The axis
+   break shortens the empty gap between the images.
+
+Moving outwards, the ray alternately enters and leaves an image.
+Pairing consecutive crossings gives two illuminated segments,
+
+.. math::
+
+   [r_1,r_2]\simeq[0.42238,0.43499],\qquad
+   [r_3,r_4]\simeq[1.12532,1.14443].
+
+The solver sums the fluxes of the two segments without assigning
+them to individual images.
 
 5. Integrate area and brightness
 --------------------------------
 
+.. _cpu-brightness-samples:
+.. _where-the-quadrature-points-go:
+
+Quadrature points
+~~~~~~~~~~~~~~~~~
+
+The outer integral over :math:`\theta` samples rays in each occupied
+angular interval. Along each ray, the inner integral over :math:`r`
+uses 12 points per illuminated segment, or 24 points for a ray
+crossing two segments.
+
+.. figure:: _static/finite_source_nodes.png
+   :alt: Open circles trace the outline of the long left arc. A magnified patch shows five sampled rays, each with twelve filled blue points between the two boundaries.
+   :width: 100%
+
+   The five rays intersect the boundary of the left arc between
+   traced limb points (open circles). Blue dots indicate the points
+   mapped to the source plane for the brightness calculation.
+
 Along one cut
 ~~~~~~~~~~~~~
 
-For a limb-darkened star, the brightness rises as this ray maps
-further into the stellar disk. At the far edge of the image it falls
-back to the limb value. The linear law relates brightness to distance
-from the source centre through
+For central brightness :math:`I_c` and linear limb darkening, the
+brightness depends on distance from the source centre,
 
 .. math::
 
    \frac{I(w)}{I_c}=(1-u_1)+u_1\mu(w), \qquad
    \mu(w)=\sqrt{1-\frac{|w-w_c|^2}{\rho^2}}.
 
-Here :math:`I_c` is the central brightness and :math:`u_1` is the
-linear limb-darkening coefficient.
-
 .. figure:: _static/finite_source_fixed_ray.png
    :alt: Two panels share the radial axis of the 200-degree cut. Where the mapped distance falls below one source radius in the upper panel, the lower panel shows the stellar brightness and the interior samples used to integrate it.
    :width: 510px
 
-   Read down at the same radius on the :math:`200^\circ` cut. At either
-   crossing the mapped distance :math:`d(r)=|w_\theta(r)-w_c|` equals
-   :math:`\rho`, and the brightness is :math:`I_c/2` for :math:`u_1=0.5`.
-   Each filled blue point samples the brightness *between* the crossings.
+   At both crossings on the :math:`200^\circ` ray, the distance
+   :math:`d(r)=|w_\theta(r)-w_c|` equals :math:`\rho`. The brightness
+   falls to :math:`I_c/2` there. Filled circles show the 12 nodes.
 
-Two rays separated by :math:`d\theta` are a distance :math:`r\,d\theta`
-apart at radius :math:`r`, so the area element is :math:`r\,dr\,d\theta`.
-The area per radian between the two crossings is exactly
-:math:`(r_{\rm out}^2-r_{\rm in}^2)/2`. For the limb-darkening term,
-the CPU maps each interior sample back to the star and integrates
-:math:`\mu\,r\,dr` over the same interval.
+In polar coordinates the area element is :math:`r\,dr\,d\theta`.
+The two terms in the limb-darkening law give two integrals per
+radian for each segment,
+
+.. math::
+
+   \begin{aligned}
+   \text{Area}\qquad
+   &\int_{r_{\rm in}}^{r_{\rm out}} r\,dr
+       = \tfrac12 (r_{\rm out}^2-r_{\rm in}^2),\\[4pt]
+   \text{Weighted area}\qquad
+   &\int_{r_{\rm in}}^{r_{\rm out}} \mu(w_\theta(r))\,r\,dr .
+   \end{aligned}
+
+The endpoints give the area exactly. For the weighted area,
+:ref:`Gauss–Jacobi nodes <cpu-quadrature-nodes>` cluster near the
+limb, where :math:`\mu` falls to zero like the square root of the
+distance to the crossing.
+
+At :math:`200^\circ` the two integrals give 0.0500 and 0.0390 per
+radian. With :math:`u_1=0.5` they have equal weight, giving a flux
+of :math:`0.0445\,I_c` per radian.
 
 Across cuts
 ~~~~~~~~~~~
 
-Now vary :math:`\theta`. The entry and exit radii move along the arc,
-changing the flux per radian. Integrating over angle and including
-every illuminated segment :math:`k` gives the total lensed flux.
+The entry and exit radii depend on :math:`\theta`. Integrating over
+angle and summing over all illuminated segments :math:`k` gives the
+total lensed flux.
 
 .. math::
 
@@ -244,83 +304,72 @@ every illuminated segment :math:`k` gives the total lensed flux.
    :alt: As angle varies, the arc's entry and exit radii meet at its two ends. The shaded area under the limb-darkened flux per radian is the light from this arc. Ticks mark angles sampled by the integrator.
    :width: 100%
 
-   The dashed curve gives the arc's area per radian. At :math:`u_1=0.5`
-   the solid curve combines equal weights of area and :math:`\mu`-weighted
-   area (:math:`I_c=1`). Integrating this curve over angle in radians
-   gives the flux from the arc. Ticks mark the rays used for quadrature.
-   The dotted line marks the illustrative cut.
+   The dotted line marks the :math:`200^\circ` cut. The dashed curve
+   gives area per radian and the solid curve gives flux per radian
+   for :math:`u_1=0.5` and :math:`I_c=1`. The shaded area, integrated
+   in radians, is the light from the left arc.
 
-The CPU places rays more closely near the ends of an angular interval
-and refines the integral where coarse and fine estimates disagree.
-The area and the limb-darkening term share those rays. A Cartesian
-cut works the same way, with :math:`dy` along a vertical strip and
-:math:`dx` across strips.
+The ticks mark sampled rays. They cluster near the ends of each
+interval, where the length of a cut can change rapidly. For vertical
+Cartesian strips, the area element is :math:`dy\,dx`.
+
+.. _when-to-add-rays:
+
+Adaptive refinement
+~~~~~~~~~~~~~~~~~~~
+
+Each occupied interval is divided into two panels. On each panel,
+the solver compares a five-point Gauss estimate with a three-point
+estimate for both the area and the weighted area. It refines the
+panel with the largest sum of absolute differences.
+
+.. figure:: _static/finite_source_refinement.svg
+   :alt: Five Gauss points are retained when six new points form an eleven-point Kronrod rule. If the same panel still needs refinement it is replaced by two new five-point panels.
+   :width: 100%
+
+   Adding six rays (diamonds) gives an eleven-point Kronrod rule.
+   Further refinement splits the panel into two halves with five
+   points each.
+
+.. _finite-source-stopping:
+
+Refinement stops when both integrals pass the
+:ref:`convergence checks <cpu-convergence>` or no panel can be
+refined within the limit on the number of cuts.
+
+On day −0.6 the left arc required 44 rays (11 points on each of four
+panels). The :ref:`adaptive integral <cpu-quadrature-panels>` used 184
+rays in total for the five images. The 112 limb samples in step 2
+determine the image geometry and are excluded from this count.
+
+.. _cpu-image-moments:
 
 6. Normalize the flux
 ---------------------
 
-Summing over all images gives the total image area
-:math:`M_0=\int_\Omega d^2z` and the limb-darkening moment
-:math:`M_1=\int_\Omega\mu(\mathcal L(z))\,d^2z`. The same two
-integrals apply at any :math:`u_1` for this lens and source disk.
-The unlensed star has mean brightness :math:`I_c(1-u_1/3)`, so its
-magnification is
+Integrating the area and weighted area from step 5 over all angles
+gives the two image moments
+:math:`M_0=\int_\Omega d^2z` and
+:math:`M_1=\int_\Omega\mu(\mathcal L(z))\,d^2z`.
+Both moments and the quadrature points are independent of :math:`u_1`.
+
+The unlensed flux is :math:`\pi\rho^2 I_c(1-u_1/3)`. Dividing the
+lensed flux by this value gives
 
 .. math::
 
    A(u_1)=\frac{(1-u_1)M_0+u_1M_1}{\pi\rho^2(1-u_1/3)}.
 
-At :math:`u_1=0.5` the left arc supplies about two fifths of the lensed
-light. Adding all five images gives a flux of :math:`0.06634` in the
-plotted units. Dividing by the unlensed flux of :math:`0.006545` gives
-**a magnification of 10.14**. A uniform star at the same position
-gives **10.22**. Here the lens preferentially magnifies the outer
-part of the star, where limb darkening reduces the brightness.
+At day −0.6, :math:`M_0=0.08024` and :math:`M_1=0.05244`.
+With :math:`u_1=0.5` and :math:`I_c=1`, the five images give a flux
+of :math:`0.06634`, about two fifths of it from the left arc.
+Dividing by the unlensed flux :math:`0.006545` gives
+:math:`A\simeq10.14`.
 
-Numerical details
------------------
+.. _reproduce-the-binary-example:
 
-**Limb trace and roots.** The CPU samples 112 equally spaced source
-phases. For each, it solves a complex polynomial (degree five for a
-binary, ten for a triple). All its roots seed the next solve. The
-polished solutions are checked against the lens equation to identify
-the physical images. On a fixed polar ray, clearing
-denominators in :math:`H_\theta=0` instead gives a *real* polynomial
-(degree six or eight). The solver refines real candidates against
-the lens map. At an ordinary ray tangency the two equations are
-:math:`H_\theta=0` and :math:`\partial H_\theta/\partial r=0`.
-
-**Following a fold in the code.** In ``support_events.py``,
-``_observed_critical_events`` refines the critical positions seeded by
-the trace. A separate probe uses rejected roots to look for a pair
-between sampled phases. In ``polar.py``, ``_angular_support_cells_from_events``
-turns the event positions into angular intervals. An interval containing
-a traced limb point is kept. Otherwise the CPU tests its midpoint ray
-for an illuminated segment. With Cartesian cuts the corresponding
-boundary is the projection of :math:`z_f` onto the outer strip axis.
-
-**Choice of cuts.** For closed outlines the CPU checks for poorly
-sampled turns and gaps in the Cartesian projections. When only the
-minimum number of images is present, it can swap the Cartesian axes
-to use the better-resolved projection. When one extra pair appears
-at a fold, polar cuts require predominantly tangential motion and an
-appreciable angular step relative to the gaps in the Cartesian trace.
-
-**Quadrature.** The radial brightness integral uses 12 interior
-Gauss–Jacobi nodes to account for the square-root behaviour of
-:math:`\mu` at the limb. Across cuts, the CPU starts with two panels
-per occupied interval. A sine-squared change of variable concentrates
-nodes near its ends. A five-point Gauss rule extends to an eleven-point
-Kronrod rule on the panel selected for refinement. A further refinement
-bisects the panel. Refinement stops when the estimated relative
-discrepancy for each moment is at most :math:`10^{-4}` on two successive
-checks or the remaining budget cannot cover another refinement.
-
-Reproduce the binary example
-----------------------------
-
-The three positions use the same lens, stellar radius, and brightness
-profile.
+Reproduce both epochs
+~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: python
 
@@ -330,15 +379,81 @@ profile.
    import jax.numpy as jnp
    import microjax as mj
 
-   mag = mj.make_mag_binary(backend="cpu")
-   w = jnp.array([
-       1.0 + 1.0j,          # Multipole approximation
-       -0.06 + 0.04j,       # Five images around the entire limb
-       -0.172 - 0.0528j,    # Two limb crossings of a fold
-   ])
-   A = mag(w, rho=0.05, s=1.0, q=0.3, u1=0.5)
-   print([round(float(a), 2) for a in A])  # [1.13, 10.14, 6.25]
+   # t0, tE, u0, q, s, alpha, rho
+   parameters = jnp.array([0.0, 10.0, 0.04, 0.3, 1.0, 0.0, 0.05])
+   times = jnp.array([-0.6, 10.0])
+   lightcurve = mj.make_binary_lightcurve(return_info=True)
+   result = lightcurve(parameters, times, u1=0.5)
+   print(result.magnification)  # [10.13621968  1.44960321]
+   print(result.status)         # [0 0]
 
-See the :ref:`lens coordinate convention <lens-coordinates>` for the
-triple-lens parameters and :doc:`benchmarks` for accuracy and timing
-comparisons.
+The first value is the image-plane integral on day −0.6 and the
+second is the multipole estimate on day 10, in the order of ``times``.
+A nonzero :ref:`status <cpu-status>` flags a potential numerical
+problem. To compare with photometry, use :math:`F(t)=F_s A(t)+F_b`
+as in :doc:`usage`.
+
+.. _when-the-limb-crosses-a-fold:
+.. _finite-source-fold:
+
+Splitting the angular integral at a fold
+----------------------------------------
+
+For the same binary and source radius, consider a different source
+position, :math:`w_c=-0.172-0.0528i`. A small part of the disk lies
+inside the caustic. As :math:`\phi` increases, the limb crosses the
+fold at A and B. The image count changes from three to five at A
+and back to three at B.
+
+.. figure:: _static/finite_source_fold.png
+   :alt: Open circles mark source-limb samples with five images between caustic crossings A and B. On the plot of image radius against ray angle, the corresponding critical points are on the outline of the extra pair. Vertical dotted lines pass through the shaded images at those angles.
+   :width: 100%
+
+   Open circles mark a subset of the limb points with five images. Each
+   dotted line on the right represents a ray through the critical
+   point corresponding to A or B.
+
+.. _finite-source-tracks:
+
+Each column below shows the five polynomial roots at one limb
+angle :math:`\phi_j=2\pi j/112`. Each row tracks one root around
+the limb.
+
+.. figure:: _static/finite_source_tracks.png
+   :alt: Five rows of polynomial roots at successive source limb samples. Three rows stay physical throughout. The other two are physical only at samples 7 through 19. Lines stop on all five rows when the image count changes.
+   :width: 100%
+
+   The extra pair exists for :math:`j=7,\ldots,19`, counting from zero.
+   The :ref:`coordinate selection <cpu-coordinate-rule>` excludes
+   steps across A and B when measuring image displacements, even
+   for the three persistent images.
+
+The ends of the extra tracks give starting guesses for the points
+:math:`z_f` where the images meet. Each lies on the critical curve
+and maps to the stellar limb,
+
+.. math::
+
+   \det D\mathcal L(z_f)=0,\qquad |\mathcal L(z_f)-w_c|=\rho.
+
+The rays through these points subdivide the angular interval between
+the tangent rays. The CPU integrates the narrow intervals beyond A
+and B separately. Including the three persistent images gives
+:math:`A\simeq6.25`.
+
+.. code-block:: python
+
+   w = jnp.array([-0.172 - 0.0528j])
+   A = mj.mag_binary(w, rho=0.05, s=1.0, q=0.3, u1=0.5)
+   print(A)  # [6.24844557]
+
+.. _numerical-details:
+.. _finite-source-gpu:
+
+CPU and GPU quadrature
+----------------------
+
+The CPU's polar rays hold :math:`\theta` fixed and integrate along
+:math:`r`. The GPU holds :math:`r` fixed and integrates along circular
+arcs. Its :ref:`quadrature orders <cpu-gpu-rules>` are fixed for each
+lens model.

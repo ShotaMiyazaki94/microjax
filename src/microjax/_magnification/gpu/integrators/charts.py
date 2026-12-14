@@ -1,9 +1,16 @@
-"""Selection, ownership, and construction of image-local polar charts."""
+"""Choose polar origins for compact images without counting their flux twice.
+
+An image far from the binary centre of mass can span a very narrow
+angle. Moving the origin closer spreads the image over a wider arc.
+The limb trace determines which images can be integrated separately.
+"""
 
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
+
+from microjax.lens_geometry import BinaryGeometry
 
 from ..geometry.topology import (
     RADIAL_CAPACITY,
@@ -13,7 +20,6 @@ from ..geometry.topology import (
     define_radial_topology,
     track_limb_images,
 )
-from ...geometry import BinaryGeometry
 from ..roots.level_set import binary_level_set, triple_level_set
 from .common import Array
 
@@ -24,7 +30,12 @@ COMPACT_CHART_MOTION_SAFETY = 4.0
 
 
 class ChartedTopology(NamedTuple):
-    """Packed global/local topology and fixed-shape ownership metadata."""
+    """Pair triple-lens radial intervals with their polar origins and owners.
+
+    Each row of ``interval_parameters`` contains a complex centre and a chart
+    index. An index of ``-1`` denotes the global frame. The active local
+    disks determine which chart integrates each illuminated arc.
+    """
 
     topology: RadialTopology
     interval_parameters: Array
@@ -34,7 +45,12 @@ class ChartedTopology(NamedTuple):
 
 
 def _tracked_branch_geometry(image_limb, mask_limb, rho, margin_r):
-    """Track limb roots and return conservative branch disks."""
+    """Enclose each tracked image branch in a padded disk.
+
+    Return the reordered images, validity mask, active branches, disk
+    centres, and radii. Each radius includes an allowance for motion
+    between successive limb samples.
+    """
 
     image_limb, mask_limb = track_limb_images(image_limb, mask_limb)
     finite = jnp.isfinite(image_limb.real) & jnp.isfinite(image_limb.imag)
@@ -77,13 +93,16 @@ def _triple_compact_mixed_topology(
     r3_complex: Array,
     lens_margin_parameters,
 ) -> ChartedTopology:
-    """Move spatially isolated small-angle triple images to local charts.
+    """Assign small, isolated groups of triple-lens images to local polar origins.
 
-    The source-limb solve is reused. Compact branch disks are grouped with a
-    fixed number of label-propagation steps, certified to contain the chart
-    centre, and required to be spatially disjoint from every retained global
-    branch. Angular interval ownership then prevents double counting when a
-    local image and an Einstein-ring image share the same global radius.
+    Group compact branches whose padded disks overlap or whose transient
+    images share a validity mask. A group qualifies if it still subtends a
+    small angle, its centre maps inside the source, and its disk misses
+    the images left in the global frame.
+
+    Check the final radial coverage against those disks before enabling
+    local coordinates. The returned chart indices let the ring solver
+    separate arcs even where global radial ranges overlap.
     """
 
     image_limb, valid, branch_active, branch_centers, branch_radii = (
@@ -111,6 +130,7 @@ def _triple_compact_mixed_topology(
     adjacency = adjacency | (same_validity & transient[:, None] & transient[None, :])
 
     def propagate(current):
+        """Pass the lowest branch index to neighbours in the same compact group."""
         neighbours = jnp.where(adjacency, current[None, :], sentinel)
         return jnp.where(compact_branch, jnp.min(neighbours, axis=1), sentinel)
 
@@ -118,6 +138,7 @@ def _triple_compact_mixed_topology(
         labels = propagate(labels)
 
     def chart_geometry(current_labels):
+        """Enclose each group's padded branch disks around its mean limb position."""
         membership = (current_labels[:, None] == slots[None, :]) & compact_branch[
             :, None
         ]
@@ -206,6 +227,7 @@ def _triple_compact_mixed_topology(
     )
 
     def local_topology(mask, center, center_inside):
+        """Measure the selected group's radial intervals from its own centre."""
         return define_radial_topology(
             image_limb,
             mask,
@@ -328,7 +350,12 @@ def _triple_compact_mixed_topology(
 def _owned_angular_intervals(
     intervals, n_intervals, radius, interval_parameter, charts: ChartedTopology
 ):
-    """Keep angular arcs owned by the global chart or one local chart."""
+    """Return the arcs assigned to this polar origin and their count.
+
+    Test each arc midpoint against the active local disks. A local chart
+    keeps only arcs in its own disk. The global chart keeps arcs outside
+    all local disks. Unused rows are padded with zeros.
+    """
 
     center = interval_parameter[0]
     owner = jnp.asarray(jnp.real(interval_parameter[1]), dtype=jnp.int32)
@@ -364,14 +391,15 @@ def _planetary_mixed_topology(
     jacobian_radial_margin: bool,
     interval_capacity: int = RADIAL_INTERVAL_CAPACITY,
 ) -> tuple[RadialTopology, Array]:
-    """Move a certified, radially separated planetary group to local charts.
+    """Use one local origin for a compact group of binary planetary images.
 
-    The host Einstein-ring branches retain the centre-of-mass polar origin.
-    A compact group close to the low-mass lens is translated only when its
-    global radial projection is disjoint from every retained host branch.  The
-    returned fixed-capacity topology packs host and local intervals together;
-    ``interval_centers`` lets one radial scheduler evaluate both coordinate
-    charts without a global/local device conditional.
+    Keep the host images at the binary centre of mass. Move the planetary
+    group only if its padded disk and its global radial range are both
+    separate from the host images. The local origin may lie outside the
+    image, in which case its radial coverage can start above zero.
+
+    Return the packed radial intervals and one complex polar origin per
+    interval. If the separation checks fail, all origins are zero.
     """
 
     image_limb, mask_limb = track_limb_images(image_limb, mask_limb)
@@ -429,6 +457,7 @@ def _planetary_mixed_topology(
     adjacency = adjacency | (same_validity & transient[:, None] & transient[None, :])
 
     def propagate(current, connected):
+        """Carry the common planetary label across neighbouring branches."""
         neighbours = jnp.where(connected, current[None, :], sentinel)
         return jnp.where(planet_branch, jnp.min(neighbours, axis=1), sentinel)
 
@@ -436,6 +465,7 @@ def _planetary_mixed_topology(
         labels = propagate(labels, adjacency)
 
     def chart_geometry(current_labels):
+        """Find the mean limb position and padded radius of each active group."""
         membership = (current_labels[:, None] == slots[None, :]) & planet_branch[
             :, None
         ]
@@ -568,6 +598,7 @@ def _planetary_mixed_topology(
     local_origin_inside = chart_active & (chart_level <= 0.0)
 
     def local_topology(mask, center, center_inside):
+        """Find local radial extrema, filtering roundoff in nearly circular images."""
         return define_radial_topology(
             image_limb,
             mask,

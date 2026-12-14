@@ -1,4 +1,8 @@
-"""Compare uniform and limb-darkened GPU ICRS on one binary-lens track."""
+"""Compare binary-lens GPU magnifications against VBMicrolensing.
+
+Use the same trajectory for uniform and limb-darkened sources. For each
+profile, measure runtimes and locate the largest relative discrepancy.
+"""
 
 from __future__ import annotations
 
@@ -19,7 +23,7 @@ import VBMicrolensing
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 
 from microjax import BinaryMagConfig, make_mag_binary
-from microjax.multipole import _mag_hexadecapole
+from microjax.multipole import mag_hexadecapole
 from microjax.point_source import (
     _images_point_source,
     critical_and_caustic_curves,
@@ -35,6 +39,7 @@ VBML_RESIDUAL_TOL = 1.0e-6
 
 
 class ProfileResult(NamedTuple):
+    """GPU light curve, two VBML references, residuals and timings for one profile."""
     name: str
     u1: float
     vbml: np.ndarray
@@ -49,6 +54,7 @@ class ProfileResult(NamedTuple):
 
 
 def parse_args() -> argparse.Namespace:
+    """Read the binary event, source profile and benchmark settings."""
     parser = argparse.ArgumentParser(
         description="Compare uniform and limb-darkened GPU ICRS in one figure."
     )
@@ -68,6 +74,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def trajectory(args: argparse.Namespace) -> tuple[jax.Array, jax.Array]:
+    """Return days from closest approach and complex source positions in Einstein radii."""
     time_days = jnp.linspace(
         -args.half_span_te * args.t_e,
         args.half_span_te * args.t_e,
@@ -81,6 +88,7 @@ def trajectory(args: argparse.Namespace) -> tuple[jax.Array, jax.Array]:
 
 
 def median_runtime(function, *, repeats: int) -> tuple[object, float]:
+    """Return the last result and median wall time in seconds after synchronisation."""
     samples = []
     result = None
     for _ in range(repeats):
@@ -111,12 +119,13 @@ def benchmark_approximations(
     point_seconds = time.perf_counter() - start
 
     def evaluate_hexadecapole(u1: float):
+        """Include the point-source image solve in the hexadecapole timing."""
         images, image_mask = _images_point_source(
             points - x_cm,
             nlenses=2,
             **lens_parameters,
         )
-        magnification, _ = _mag_hexadecapole(
+        magnification, _ = mag_hexadecapole(
             images,
             image_mask,
             args.rho,
@@ -141,6 +150,7 @@ def evaluate_profile(
     points: jax.Array,
     args: argparse.Namespace,
 ) -> ProfileResult:
+    """Time one profile and use the tighter VBML solution for both residuals."""
     mag_binary = make_mag_binary(backend="gpu", config=BinaryMagConfig(n_limb=args.n_limb))
     timing_solver = VBMicrolensing.VBMicrolensing()
     timing_solver.RelTol = VBML_TIMING_TOL
@@ -152,6 +162,7 @@ def evaluate_profile(
     residual_solver.a1 = u1
 
     def evaluate_vbml(solver):
+        """Evaluate the binary magnification serially at the solver's tolerance."""
         # VBML 5.5 stores the linear-LD coefficient in ``solver.a1``.
         # BinaryMag2 dispatches to BinaryMagDark with the configured tolerance;
         # BinaryMagDark's sixth Python argument is Tolnew, despite its docstring.
@@ -169,6 +180,7 @@ def evaluate_profile(
         )
 
     def evaluate_gpu():
+        """Evaluate all positions with the current binary profile and GPU settings."""
         return mag_binary(
             points,
             args.rho,
@@ -213,7 +225,9 @@ def profile_summary(
     *,
     hexadecapole_seconds: float,
 ) -> dict:
+    """Report timings and residual statistics for finite GPU results."""
     def error_statistics(values: np.ndarray) -> tuple[dict[str, float], int]:
+        """Use the same finite GPU samples for both sets of residuals."""
         accepted_error = values[result.certified]
         residuals_above_target = int(
             np.sum(result.certified & (values > args.rtol))
@@ -328,6 +342,7 @@ def add_geometry_inset(
     q: float,
     rho: float,
 ) -> None:
+    """Overlay the source track, sampled source discs, lenses and caustics."""
     _, caustics = critical_and_caustic_curves(nlenses=2, npts=160, s=s, q=q)
     inset = inset_axes(axis, width="35%", height="58%", loc="upper right", borderpad=1.0)
     for caustic in caustics:
@@ -379,6 +394,7 @@ def plot_residual(
     label: str,
     mark_status: bool = False,
 ):
+    """Plot relative errors on a log scale with the target tolerance."""
     floor = np.finfo(float).tiny
     residual = np.maximum(values, floor)
     axis.plot(time_days, residual, color=color, lw=1.15, ls=linestyle, label=label)
@@ -406,6 +422,7 @@ def plot_comparison(
     limb_dark: ProfileResult,
     args: argparse.Namespace,
 ) -> Path:
+    """Save both light curves and their residual panels and return the figure path."""
     figure = plt.figure(figsize=(10.5, 8))
     grid = figure.add_gridspec(
         3,
@@ -518,6 +535,7 @@ def write_maximum_residual_diagnostic(
     time_days: jax.Array,
     args: argparse.Namespace,
 ) -> Path:
+    """Plot the image arcs at the largest relative error among finite GPU values."""
     candidates = np.flatnonzero(result.certified)
     index = int(candidates[np.argmax(result.relative_error[candidates])])
     suffix = "uniform" if result.u1 == 0.0 else "limb_dark"
@@ -537,6 +555,7 @@ def write_maximum_residual_diagnostic(
 
 
 def main() -> None:
+    """Benchmark both profiles and flag finite residuals above the target."""
     args = parse_args()
     if args.points <= 1 or args.n_limb <= 0 or args.repeats <= 0:
         raise ValueError("points, n-limb, and repeats must be positive")

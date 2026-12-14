@@ -1,4 +1,8 @@
-"""Compare uniform and limb-darkened GPU ICRS on one triple-lens track."""
+"""Compare triple-lens GPU magnifications against VBMicrolensing.
+
+Use the same trajectory for uniform and limb-darkened sources. For each
+profile, measure runtimes and locate the largest relative discrepancy.
+"""
 
 from __future__ import annotations
 
@@ -30,6 +34,7 @@ OUTPUT_DIRECTORY = Path(__file__).resolve().parent.parent / "outputs"
 
 
 class ProfileResult(NamedTuple):
+    """Paired light curves, relative errors and timings for one source profile."""
     name: str
     u1: float
     vbml: np.ndarray
@@ -42,6 +47,7 @@ class ProfileResult(NamedTuple):
 
 
 def parse_args() -> argparse.Namespace:
+    """Read the two accuracy targets, sampling and output options."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--accuracy",
@@ -85,12 +91,18 @@ def source_trajectory(
     return np.asarray(real + 1j * imag, dtype=np.complex128)
 
 
+def lens_positions(s: float, q: float, s3: float, psi: float):
+    """Place the three lenses in the same frame as the source trajectory."""
+    z1 = -s * q / (1 + q)
+    return z1, z1 + s, z1 + s3 * np.exp(1j * psi)
+
+
 def configure_vbmicrolensing(
     *,
     s: float,
     q: float,
     q3: float,
-    r3: float,
+    s3: float,
     psi: float,
     u1: float,
     accuracy: float,
@@ -98,22 +110,8 @@ def configure_vbmicrolensing(
     """Configure VBMicrolensing in microJAX's public coordinate frame."""
 
     solver = VBMicrolensing.VBMicrolensing()
-    a = 0.5 * s
-    binary_com_shift = a * (1.0 - q) / (1.0 + q)
-    third_lens = r3 * np.exp(1j * psi)
-    solver.SetLensGeometry(
-        [
-            -a + binary_com_shift,
-            0.0,
-            1.0,
-            a + binary_com_shift,
-            0.0,
-            q,
-            third_lens.real + binary_com_shift,
-            third_lens.imag,
-            q3,
-        ]
-    )
+    z1, z2, z3 = lens_positions(s, q, s3, psi)
+    solver.SetLensGeometry([z1, 0.0, 1.0, z2, 0.0, q, z3.real, z3.imag, q3])
     solver.Tol = accuracy
     solver.RelTol = accuracy
     solver.a1 = u1
@@ -133,11 +131,13 @@ def evaluate_vbmicrolensing(
     if u1 == 0.0:
 
         def evaluate(position):
+            """Integrate a uniform disk at one complex source position."""
             return solver.MultiMag2(float(position.real), float(position.imag), rho)
 
     else:
 
         def evaluate(position):
+            """Integrate the limb-darkened disk at one complex source position."""
             return solver.MultiMagDark(
                 float(position.real),
                 float(position.imag),
@@ -149,6 +149,7 @@ def evaluate_vbmicrolensing(
 
 
 def median_runtime(function, *, repeats: int) -> tuple[object, float]:
+    """Return the last result and median wall time in seconds after synchronisation."""
     samples = []
     result = None
     for _ in range(repeats):
@@ -166,17 +167,19 @@ def evaluate_profile(
     params: dict[str, float],
     args: argparse.Namespace,
 ) -> ProfileResult:
+    """Time one profile and compare magnifications where both solvers are finite."""
     jax_positions = jnp.asarray(positions)
     mag_triple = make_mag_triple(backend="gpu", config=TripleMagConfig(n_limb=args.n_limb))
 
     def evaluate_gpu():
+        """Evaluate the triple-lens trajectory as a single GPU batch."""
         return mag_triple(
             jax_positions,
             params["rho"],
             s=params["s"],
             q=params["q"],
             q3=params["q3"],
-            r3=params["r3"],
+            s3=params["s3"],
             psi=params["psi"],
             u1=u1,
         )
@@ -192,13 +195,14 @@ def evaluate_profile(
         s=params["s"],
         q=params["q"],
         q3=params["q3"],
-        r3=params["r3"],
+        s3=params["s3"],
         psi=params["psi"],
         u1=u1,
         accuracy=args.accuracy,
     )
 
     def evaluate_reference():
+        """Use the same source positions and brightness profile for the reference run."""
         return evaluate_vbmicrolensing(
             solver,
             positions,
@@ -231,6 +235,7 @@ def evaluate_profile(
 
 
 def profile_summary(result: ProfileResult, args: argparse.Namespace) -> dict:
+    """Report timings and residual statistics for finite pairs."""
     errors = result.relative_error[result.finite]
     summary = {
         "u1": result.u1,
@@ -278,13 +283,14 @@ def profile_summary(result: ProfileResult, args: argparse.Namespace) -> dict:
 
 
 def add_geometry_inset(axis, positions: np.ndarray, params: dict[str, float]) -> None:
+    """Overlay the source track, sampled source discs, lenses and caustics."""
     _, caustics = critical_and_caustic_curves(
         nlenses=3,
         npts=500,
         s=params["s"],
         q=params["q"],
         q3=params["q3"],
-        r3=params["r3"],
+        s3=params["s3"],
         psi=params["psi"],
     )
     inset = inset_axes(
@@ -309,10 +315,7 @@ def add_geometry_inset(axis, positions: np.ndarray, params: dict[str, float]) ->
     inset.add_collection(
         mpl.collections.PatchCollection(circles, match_original=True, alpha=0.5)
     )
-    a = 0.5 * params["s"]
-    shift = a * (1.0 - params["q"]) / (1.0 + params["q"])
-    third = params["r3"] * np.exp(1j * params["psi"])
-    lenses = np.asarray([-a + shift, a + shift, third + shift])
+    lenses = np.asarray(lens_positions(params["s"], params["q"], params["s3"], params["psi"]))
     inset.plot(lenses.real, lenses.imag, "x", color="black", ms=4)
     inset.set(xlabel=r"$\mathrm{Re}(w)$", ylabel=r"$\mathrm{Im}(w)$")
     inset.set_aspect("equal", adjustable="box")
@@ -323,6 +326,7 @@ def add_geometry_inset(axis, positions: np.ndarray, params: dict[str, float]) ->
 def plot_residual(
     axis, times: np.ndarray, result: ProfileResult, args: argparse.Namespace
 ) -> None:
+    """Plot relative errors on a log scale with the target tolerance."""
     floor = np.finfo(float).tiny
     axis.plot(times, np.maximum(result.relative_error, floor), lw=1.15)
     if np.any(~result.finite):
@@ -349,6 +353,7 @@ def plot_comparison(
     params: dict[str, float],
     args: argparse.Namespace,
 ) -> Path:
+    """Save both light curves and their residual panels and return the figure path."""
     figure = plt.figure(figsize=(10.5, 8.0))
     grid = figure.add_gridspec(3, 1, height_ratios=(3.7, 1.0, 1.0), hspace=0.07)
     light_curve = figure.add_subplot(grid[0, 0])
@@ -407,6 +412,7 @@ def write_maximum_residual_diagnostic(
     params: dict[str, float],
     args: argparse.Namespace,
 ) -> Path:
+    """Plot the image arcs at the largest relative error among finite pairs."""
     candidates = np.flatnonzero(result.finite)
     index = int(candidates[np.argmax(result.relative_error[candidates])])
     suffix = "uniform" if result.u1 == 0.0 else "limb_dark"
@@ -419,7 +425,7 @@ def write_maximum_residual_diagnostic(
         s=params["s"],
         q=params["q"],
         q3=params["q3"],
-        r3=params["r3"],
+        s3=params["s3"],
         psi=params["psi"],
         n_limb=min(args.n_limb, args.diagnostic_n_limb),
         time_value=float(times[index]),
@@ -431,6 +437,7 @@ def write_maximum_residual_diagnostic(
 
 
 def main() -> None:
+    """Benchmark both profiles and flag finite residuals above the target."""
     args = parse_args()
     if args.quick:
         args.points = 24
@@ -444,7 +451,7 @@ def main() -> None:
 
     t0, t_e, u0 = 0.0, 10.0, 0.1
     q, s, alpha, rho = 0.1, 1.1, np.deg2rad(50.0), 0.01
-    q3, third_lens = 0.01, 0.3 + 1.2j
+    q3, d13 = 0.01, 0.85 + 1.2j  # from lens 1 to lens 3
     params = {
         "t0": t0,
         "tE": t_e,
@@ -454,8 +461,8 @@ def main() -> None:
         "s": s,
         "q": q,
         "q3": q3,
-        "r3": abs(third_lens),
-        "psi": np.angle(third_lens),
+        "s3": abs(d13),
+        "psi": np.angle(d13),
     }
     times = np.linspace(t0 - 0.5 * t_e, t0 + t_e, args.points)
     positions = source_trajectory(times, t0=t0, t_e=t_e, u0=u0, alpha=alpha)

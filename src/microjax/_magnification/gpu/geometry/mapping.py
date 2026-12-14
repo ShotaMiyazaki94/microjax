@@ -1,10 +1,4 @@
-"""Map image-chart quadrature nodes back to source-plane distance.
-
-This is the lowest geometry layer used by radial brightness profiles.  A local
-chart node ``z = chart_center + r * exp(i theta)`` is evaluated through the
-lens equation and measured from the source centre.  It does not select image
-components or perform quadrature.
-"""
+"""Map polar quadrature nodes to distances from the source centre."""
 
 import jax.numpy as jnp
 from microjax.point_source import lens_eq
@@ -21,7 +15,12 @@ def distance_from_source(
     chart_center: complex = 0.0 + 0.0j,
     **_params,
 ) -> Array:
-    """Distance to source center for a fixed radius and set of angles."""
+    """Return source-plane distances for the angles on one image-plane ring.
+
+    ``chart_center`` is measured from the binary centre of mass. Subtracting
+    ``shifted`` puts each node in the midpoint frame of ``w_center_shifted``.
+    Distances have the shape of ``th_values`` and are in Einstein-radius units.
+    """
     x_th = r0 * jnp.cos(th_values)
     y_th = r0 * jnp.sin(th_values)
     z_th = jnp.asarray(chart_center) + x_th + 1j * y_th

@@ -1,3 +1,9 @@
+"""Check binary image boundaries, ring intersections and the resulting flux.
+
+The tests compare angular intervals with direct lens mapping and exercise
+caustic crossings where a narrow component can be missed.
+"""
+
 import json
 from dataclasses import fields
 from pathlib import Path
@@ -16,7 +22,7 @@ from microjax._magnification.gpu.roots.angular import (
     evaluate_fourier,
 )
 from microjax._magnification.gpu.geometry.mapping import distance_from_source
-from microjax._magnification.geometry import binary_geometry
+from microjax.lens_geometry import binary_geometry
 from microjax._magnification.gpu.integrators import (
     mag_limb_dark_boundary,
     mag_radial_profile_boundary,
@@ -43,10 +49,12 @@ _FIXTURE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "magnification
 
 
 def _load_fixture(name):
+    """Read a saved magnification regression case from the shared fixture directory."""
     return json.loads((_FIXTURE_DIR / name).read_text(encoding="utf-8"))
 
 
 def _binary_setup():
+    """Return one binary event with source coordinates in both public and midpoint frames."""
     s = 1.0
     q = 1e-2
     a = 0.5 * s
@@ -58,6 +66,7 @@ def _binary_setup():
 
 
 def _topology_stress_setup():
+    """Return a disk enclosing a caustic and its reference magnification."""
     q = 1e-2
     s = 1.6
     rho = 1e-2
@@ -69,6 +78,7 @@ def _topology_stress_setup():
 
 
 def _transient_pair_setup():
+    """Return an equal-mass binary for which an extra image pair appears along the limb."""
     q = 1.0
     s = 1.6
     rho = 1e-2
@@ -201,7 +211,7 @@ def test_radial_topology_reports_small_capacity_and_large_kernel_closes():
     assert int(retry.status) == 0
 
 
-def test_root_angular_measure_matches_dense_ring_without_resolution_parameter():
+def test_root_angular_measure_matches_dense_ring():
     _, _, a, e1, shifted, _, w_shifted, rho = _binary_setup()
     r = 1.0056271741900544
     roots_result = angular_measure_binary_roots(
@@ -211,18 +221,6 @@ def test_root_angular_measure_matches_dense_ring_without_resolution_parameter():
         w_shifted,
         rho,
         shifted,
-        1e-9,
-        a=a,
-        e1=e1,
-    )
-    roots_result_tiny_local_budget = angular_measure_binary_roots(
-        r,
-        0.0,
-        2.0 * jnp.pi,
-        w_shifted,
-        rho,
-        shifted,
-        1e-30,
         a=a,
         e1=e1,
     )
@@ -233,7 +231,6 @@ def test_root_angular_measure_matches_dense_ring_without_resolution_parameter():
         w_shifted,
         rho,
         shifted,
-        1e-9,
         a=a,
         e1=e1,
     )
@@ -253,7 +250,6 @@ def test_root_angular_measure_matches_dense_ring_without_resolution_parameter():
     dense_cell_width = 2.0 * np.pi / n_dense
 
     assert int(roots_result.status) == ANGULAR_OK
-    assert int(roots_result_tiny_local_budget.status) == ANGULAR_OK
     active = np.arange(intervals.intervals.shape[0]) < int(intervals.n_intervals)
     interval_measure = np.sum(np.diff(np.asarray(intervals.intervals), axis=1).ravel()[active])
     assert np.isclose(interval_measure, float(roots_result.measure), atol=1e-14)
@@ -279,7 +275,6 @@ def test_small_source_off_unit_roots_do_not_create_false_fatal_status():
         w_center - shifted,
         rho,
         shifted,
-        64.0 * jnp.finfo(jnp.float64).eps,
         a=a,
         e1=e1,
     )
@@ -363,7 +358,6 @@ def test_fixed_binary_roots_resolve_roman_recovery_boundary_crossings():
         w_center - shifted,
         rho,
         shifted,
-        64.0 * jnp.finfo(jnp.float64).eps,
         a=a,
         e1=e1,
         robust_roots=False,
@@ -395,7 +389,6 @@ def test_fixed_binary_roots_ignore_nearby_non_crossing_reciprocal_pair():
         w_center - shifted,
         rho,
         shifted,
-        64.0 * jnp.finfo(jnp.float64).eps,
         a=a,
         e1=e1,
         robust_roots=False,

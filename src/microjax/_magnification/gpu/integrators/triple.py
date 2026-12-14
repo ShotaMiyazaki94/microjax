@@ -1,4 +1,9 @@
-"""Uniform triple-lens boundary integration."""
+"""Integrate the images of a uniform circular source behind a triple lens.
+
+The magnification uses the angular widths of the images. A tapered
+profile on the same arcs provides a smooth approximation to the
+derivative near limb contacts.
+"""
 
 from typing import Union
 
@@ -37,24 +42,30 @@ from .common import (
 _TRIPLE_TANGENT_EDGE_SHARPNESS = 30.0
 @jax.custom_jvp
 def _hard_value_soft_jvp(hard_value: Array, soft_value: Array) -> Array:
-    """Return the exact hard value while taking tangents from a soft profile."""
+    """Return the sharp-limb area contribution with a tapered-profile derivative."""
 
     return hard_value
 
 
 @_hard_value_soft_jvp.defjvp
 def _hard_value_soft_jvp_rule(primals, tangents):
+    """Pair the sharp-limb value with the directional derivative of the tapered integral."""
     hard_value, _ = primals
     _, soft_dot = tangents
     return hard_value, soft_dot
 
 
 def _compact_edge_intensity(normalized_distance: Array) -> Array:
-    """Unit-flux profile that tapers smoothly to zero at the hard limb."""
+    """Taper the intensity to zero at one source radius for differentiation.
+
+    Normalize the mean brightness over the unit disk to one, matching the
+    flux of the uniform source. Points outside the disk have zero intensity.
+    """
 
     sharpness = _TRIPLE_TANGENT_EDGE_SHARPNESS
 
     def unnormalized(x):
+        """Shift the sigmoid so its value at the limb is zero."""
         return jax.nn.sigmoid(sharpness * (1.0 - x)) - 0.5
 
     nodes = 0.5 * (jnp.asarray(GL47_X, dtype=normalized_distance.dtype) + 1.0)
@@ -65,14 +76,16 @@ def _compact_edge_intensity(normalized_distance: Array) -> Array:
 
 
 def _integrate_compact_edge(brightness, intervals) -> Array:
-    """Integrate the JVP-only profile with the 31-point Kronrod rule."""
+    """Integrate the tapered brightness over the active arcs for the derivative."""
 
     active = jnp.arange(intervals.intervals.shape[0]) < intervals.n_intervals
 
     def integrate(bounds):
+        """Evaluate padded rows on the first valid arc and exclude them from the sum."""
         safe_bounds = jnp.where(active[:, None], bounds, bounds[0])
 
         def integrate_interval(pair):
+            """Apply the 31-point Kronrod rule with nodes clustered near both endpoints."""
             lower, upper = pair
             dtype = pair.dtype
             angle = 0.25 * jnp.pi * (jnp.asarray(GK31_X, dtype=dtype) + 1.0)
@@ -99,7 +112,7 @@ def mag_uniform_triple_boundary(
     s: float,
     q: float,
     q3: float,
-    r3: float,
+    s3: float,
     psi: float,
     Nlimb: int = 500,
     margin_r: float = 0.5,
@@ -115,15 +128,18 @@ def mag_uniform_triple_boundary(
     fixed_radial_order: int = 31,
     _compact_local_chart: bool = False,
 ) -> Union[Array, BoundaryMagnificationResult]:
-    """Integrate a uniform triple-lens source from exact angular roots.
+    """Return the image area divided by the source area ``π rho**2``.
 
-    Nlimb controls topology tracing; angular integration uses exact roots.
-    ``radial_strategy="fixed"`` provides the bounded G15/K31 pass used by the
-    public triple light-curve API, while ``"adaptive"`` retains the diagnostic
-    error-controlled path. The primal is the exact hard-edge area. Its custom
-    JVP reuses the same intervals and radial nodes with a unit-flux compact
-    sigmoid profile, evaluated by K31, so source-limb contacts have a bounded
-    tangent without changing the reported magnification.
+    ``w_center`` is relative to the binary centre of mass. The third lens
+    is at ``s3 * exp(1j * psi)`` relative to lens 1. ``Nlimb``
+    sets the number of samples used to locate radial intervals. The
+    light-curve solver uses a fixed radial pass with local coordinates
+    for compact images. Adaptive integration uses global coordinates.
+
+    The custom derivative integrates a tapered intensity over the same
+    arcs with their endpoints held fixed. Only the derivative uses this
+    approximation. Set ``return_info`` for the absolute error estimate and
+    status bits. Otherwise failed checks return ``NaN``.
     """
 
     if radial_strategy not in ("adaptive", "fixed"):
@@ -134,29 +150,16 @@ def mag_uniform_triple_boundary(
         raise ValueError("radial_chunk_size must be positive")
     if _compact_local_chart and radial_strategy != "fixed":
         raise ValueError("the compact-image chart requires fixed radial integration")
-    geometry = triple_lens_geometry(s, q, q3, r3, psi)
-    lens_params = {
-        "s": s,
-        "q": q,
-        "q3": q3,
-        "r3": r3,
-        "psi": psi,
-        "a": geometry.a,
-        "e1": geometry.e1,
-        "e2": geometry.e2,
-    }
+    geometry = triple_lens_geometry(s, q, q3, s3, psi)
     w_center_shifted = w_center - geometry.shifted
-    image_limb, mask_limb = calc_source_limb(w_center, rho, Nlimb, nlenses=3, **lens_params)
+    image_limb, mask_limb = calc_source_limb(w_center, rho, Nlimb, nlenses=3, s=s, q=q, q3=q3, s3=s3, psi=psi)
     origin_inside = (
         triple_level_set(
             jnp.asarray(0.0 + 0.0j),
             w_center_shifted,
             rho,
             geometry.shifted,
-            a=geometry.a,
-            e1=geometry.e1,
-            e2=geometry.e2,
-            r3_complex=geometry.r3_complex,
+            **geometry.midpoint_params,
         )
         <= 0.0
     )
@@ -173,11 +176,8 @@ def mag_uniform_triple_boundary(
             w_center_shifted=w_center_shifted,
             origin_inside=origin_inside,
             shifted=geometry.shifted,
-            a=geometry.a,
-            e1=geometry.e1,
-            e2=geometry.e2,
-            r3_complex=geometry.r3_complex,
             lens_margin_parameters=margin_parameters,
+            **geometry.midpoint_params,
         )
         topology = charted.topology
         interval_parameters = charted.interval_parameters
@@ -208,16 +208,14 @@ def mag_uniform_triple_boundary(
     e1_grid = jnp.asarray(geometry.e1, dtype=real_dtype)
     e2_grid = jnp.asarray(geometry.e2, dtype=real_dtype)
     r3_complex_grid = jnp.asarray(geometry.r3_complex, dtype=complex_dtype)
-    r3_grid = jnp.asarray(r3, dtype=real_dtype)
-    psi_grid = jnp.asarray(psi, dtype=real_dtype)
     w_center_shifted_grid = jnp.asarray(w_center_shifted, dtype=complex_dtype)
     angular_atol_grid = jnp.asarray(angular_atol, dtype=real_dtype)
     relative_tolerance_grid = jnp.asarray(relative_tolerance, dtype=real_dtype)
     output_dtype = jnp.asarray(w_center).real.dtype
     normalization = jnp.pi * rho_grid**2
-    cell_tolerance = 64.0 * jnp.finfo(real_dtype).eps
 
     def radial_integrand(radius, interval_parameter=None):
+        """Combine the arc widths and tapered derivative for one image-plane ring."""
         chart_center = interval_parameter[0] if _compact_local_chart else 0.0 + 0.0j
         intervals = angular_intervals_triple_roots(
             radius,
@@ -226,7 +224,6 @@ def mag_uniform_triple_boundary(
             w_center_shifted_grid,
             rho_grid,
             shifted_grid,
-            cell_tolerance,
             a=a_grid,
             e1=e1_grid,
             e2=e2_grid,
@@ -239,12 +236,11 @@ def mag_uniform_triple_boundary(
             )
             intervals = intervals._replace(intervals=owned, n_intervals=n_owned)
 
-        active = jnp.arange(intervals.intervals.shape[0]) < intervals.n_intervals
-        widths = intervals.intervals[:, 1] - intervals.intervals[:, 0]
-        hard_measure = jnp.sum(jnp.where(active, widths, 0.0))
+        hard_measure = intervals.total_width()
         soft_intervals = intervals._replace(intervals=lax.stop_gradient(intervals.intervals))
 
         def soft_brightness(theta):
+            """Map an angle to the source disk and evaluate the tapered profile."""
             distance = distance_from_source(
                 radius,
                 theta,
@@ -255,8 +251,7 @@ def mag_uniform_triple_boundary(
                 a=a_grid,
                 e1=e1_grid,
                 e2=e2_grid,
-                r3=r3_grid,
-                psi=psi_grid,
+                r3_complex=r3_complex_grid,
             )
             distance = jnp.nan_to_num(distance, nan=jnp.inf, posinf=jnp.inf, neginf=jnp.inf)
             return _compact_edge_intensity(distance / rho_grid)

@@ -1,9 +1,8 @@
-"""Construct exact Fourier source-boundary level sets on polar rings.
+"""Express the lensed source boundary as a finite Fourier series on a ring.
 
-For binary and triple lenses, the source-limb membership test can be written as
-a finite real trigonometric polynomial on every image-centred polar ring. This
-module constructs those polynomials without evaluating the singular rational
-lens equation at the lens positions.
+Clearing the lens denominators gives a real function that is negative
+inside an image and zero on its boundary. On a ring this function has
+Fourier degree three for a binary lens and four for a triple lens.
 """
 
 from __future__ import annotations
@@ -14,12 +13,15 @@ import jax.numpy as jnp
 
 Array = jnp.ndarray
 
-BINARY_FOURIER_DEGREE = 3
 TRIPLE_FOURIER_DEGREE = 4
 
 
 class FourierLevelSet(NamedTuple):
-    """Normalized positive-frequency coefficients and their error padding."""
+    """Store the constant and positive Fourier modes for a single ring.
+
+    The coefficients share a normalization. ``padding`` allows for roundoff
+    on that scale and ``degenerate`` flags a ring with all coefficients zero.
+    """
 
     coefficients: Array
     padding: Array
@@ -35,13 +37,12 @@ def binary_level_set(
     a: float,
     e1: float,
 ) -> Array:
-    """Evaluate the finite binary-lens source membership level set.
+    """Evaluate the binary source boundary function at image positions ``z_cm``.
 
-    ``z_cm`` is expressed in the centre-of-mass image-plane frame used by the
-    inverse-ray grid.  The binary lens equation itself uses the midpoint frame,
-    hence ``z = z_cm - shifted``.  The returned value has the same sign as
-    ``abs(lens_eq(z) - w_center_shifted)**2 - rho**2`` away from the lenses,
-    but remains finite at both lens positions.
+    Subtract ``shifted`` to move from the binary centre of mass to the
+    midpoint frame of ``w_center_shifted``. The result has the sign of
+    ``abs(lens_eq(z) - w_center_shifted)**2 - rho**2`` away from the lenses
+    and remains finite at the lens positions.
     """
 
     z = z_cm - shifted
@@ -63,12 +64,11 @@ def binary_level_set_fourier(
     e1: float,
     chart_center: complex = 0.0 + 0.0j,
 ) -> FourierLevelSet:
-    """Construct the exact degree-three Fourier representation of ``H``.
+    """Return the four normalized binary boundary modes on a ring of radius ``r``.
 
-    The numerator and denominator Laurent coefficients are correlated
-    directly. This avoids a sampled FFT and its cancellation error for small
-    sources while retaining a fixed algebraic shape set by the binary-lens
-    degree rather than by an accuracy-resolution knob.
+    ``chart_center`` is measured from the binary centre of mass. Scale the
+    coefficients by the sum of the absolute values of all Fourier modes
+    to put the sign test and roundoff allowance on the same scale.
     """
 
     coefficients = binary_level_set_fourier_raw(
@@ -99,14 +99,12 @@ def binary_level_set_fourier_raw(
     e1: float,
     chart_center: complex = 0.0 + 0.0j,
 ) -> Array:
-    """Return the unnormalised positive Fourier modes of the binary level set.
+    """Return the unscaled binary Fourier coefficients from mode zero to three.
 
-    Unlike :func:`binary_level_set_fourier`, every returned mode is a degree-at-
-    most-six polynomial in ``r``.  Keeping that polynomial structure is useful
-    for interval proofs in radial Bernstein form; normalising each ring would
-    destroy it.  The represented real function is
-
-    ``c[0] + 2 * real(sum(c[k] * exp(1j*k*theta), k=1..3))``.
+    Write the image position as ``chart_center + r * exp(1j * theta)``.
+    Autocorrelations of the lens numerator and denominator coefficients
+    give the modes directly. This avoids cancellation in a Fourier transform
+    of sampled values for small sources.
     """
 
     # Write the denominator and numerator as Laurent polynomials in
@@ -159,6 +157,7 @@ def binary_level_set_fourier_raw(
     )
 
     def positive_mode(values, mode):
+        """Extract one Fourier mode of the squared modulus by autocorrelation."""
         paired = values[: values.size - mode]
         return jnp.sum(values[mode:] * jnp.conjugate(paired))
 
@@ -178,12 +177,11 @@ def triple_level_set(
     e2: float,
     r3_complex: complex,
 ) -> Array:
-    """Evaluate the denominator-cleared triple-lens source level set.
+    """Evaluate the triple-lens boundary function with the denominators cleared.
 
-    The public polar ring ``z_cm`` is in the first-two-lens centre-of-mass
-    frame, while ``w_center_shifted`` and the lens positions use their midpoint
-    frame. The mass fractions at ``+a``, ``-a``, and ``r3_complex`` are
-    ``e1``, ``e2``, and ``1-e1-e2`` respectively.
+    Measure ``z_cm`` from the binary centre of mass and ``w_center_shifted``
+    from the midpoint. In the midpoint frame the mass fractions at ``+a``,
+    ``-a``, and ``r3_complex`` are ``e1``, ``e2``, and ``1 - e1 - e2``.
     """
 
     z = z_cm - shifted
@@ -211,13 +209,12 @@ def triple_level_set_fourier(
     r3_complex: complex,
     chart_center: complex = 0.0 + 0.0j,
 ) -> FourierLevelSet:
-    """Construct the exact degree-four Fourier representation of ``H``.
+    """Return the five normalized triple-lens boundary modes on a ring.
 
-    Write the three denominator factors as polynomials in ``u**-1``, where
-    ``u = exp(i theta)``. The denominator then has four coefficients and the
-    lens-equation numerator has five, spanning powers ``u**-3`` through
-    ``u**1``. Their short autocorrelations give all five non-negative Fourier
-    modes directly, avoiding angular sampling and an FFT at every radial node.
+    Measure ``chart_center`` from the binary centre of mass. With
+    ``u = exp(1j * theta)``, the lens numerator spans powers from ``u**-3``
+    to ``u``. Its squared modulus therefore has modes up to degree four.
+    Compute them by autocorrelation and subtract the source-radius term.
     """
 
     r = jnp.asarray(r)
@@ -262,6 +259,7 @@ def triple_level_set_fourier(
     )
 
     def positive_mode(values, mode):
+        """Extract one Fourier mode of the squared modulus by autocorrelation."""
         return jnp.sum(values[mode:] * jnp.conjugate(values[: values.size - mode]))
 
     numerator_modes = jnp.stack([positive_mode(numerator, mode) for mode in range(TRIPLE_FOURIER_DEGREE + 1)])

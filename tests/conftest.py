@@ -1,8 +1,11 @@
+"""Use double precision for numerical tests and default to CPU execution."""
+
 import os
 import sys
 
 
 def _gpu_marker_selected() -> bool:
+    """Check whether the test run should leave JAX platform selection to the caller."""
     # Detect if pytest was invoked with a GPU marker selection (e.g., `-m gpu`)
     for i, arg in enumerate(sys.argv):
         if arg == "-m" and i + 1 < len(sys.argv):

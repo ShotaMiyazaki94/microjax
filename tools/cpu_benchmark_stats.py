@@ -1,9 +1,8 @@
-"""Stability of benchmark summaries under stratified configuration resampling.
+"""Measure how benchmark quantiles vary when resampling lens configurations.
 
-These percentile intervals describe the empirical resampling distribution. A
-summary of the entire fixed reference grid has no finite-grid sampling error:
-its intervals describe resampling stability, not uncertainty of that census.
-They do not cover selection bias, reference error, or timing-repeat noise.
+The percentile intervals describe stability under stratified resampling.
+A census of a fixed grid has no sampling error for that grid. The intervals
+exclude selection bias, reference error and noise between timing repeats.
 """
 
 from __future__ import annotations
@@ -14,7 +13,12 @@ import numpy as np
 
 
 def _weighted_quantiles(sorted_values, sorted_configurations, multiplicities, quantile):
-    """Type-7 quantiles of explicitly repeated clusters without expanding rows."""
+    """Compute a linearly interpolated quantile for each bootstrap draw.
+
+    Each row of ``multiplicities`` counts how often each configuration was
+    drawn. Cumulative counts locate the two ranks needed for a type-7
+    quantile without copying observations. An empty draw gives NaN.
+    """
     cumulative = np.cumsum(multiplicities[:, sorted_configurations], axis=1, dtype=np.int64)
     totals = cumulative[:, -1]
     positions = np.maximum(totals - 1, 0) * quantile
@@ -48,7 +52,7 @@ def estimate(
     bootstrap replicate draws its original number of configurations with
     replacement. A selected configuration carries all its input rows, including
     repeated copies when selected more than once. Accuracy therefore remains a
-    pooled point quantile; callers pass one row per configuration for speed or
+    pooled point quantile. Callers pass one row per configuration for speed or
     runtime. ``log=True`` computes the quantile in log10 space and returns its
     estimate and intervals in the original units.
 
@@ -59,14 +63,14 @@ def estimate(
     and point count to vary. Without a frame, only input configurations are
     resampled. For matched timing comparisons the frame should contain only
     matched configurations, preserving that conditional comparison.
-    Strata with no contributing input configurations are skipped: all of their
+    Skip strata with no contributing input configurations because all of their
     draws have zero weight in this statistic. Every frame configuration within
     a contributing stratum remains eligible for resampling.
 
     Quantiles use NumPy's linear/type-7 definition. Interval endpoints are the
     2.5/97.5 and 15.8655/84.1345 percentiles of bootstrap estimates (95% and
-    68.2689% nominal levels). Standard errors are sample standard deviations of those
-    estimates, not the dispersion of the original observations. The log10
+    68.2689% nominal levels). Standard errors are the sample standard
+    deviations of the bootstrap estimates. The log10
     standard error is omitted whenever any input is zero.
 
     The fixed seed and PCG64 generator make results reproducible for the same
@@ -74,7 +78,7 @@ def estimate(
     statistics avoid materializing thousands of repeated point arrays.
     Insufficient samples retain their point estimate but return null intervals
     and standard errors. Empty input returns a null point estimate as well.
-    Draws containing no regional rows are excluded and counted; intervals are
+    Draws containing no regional rows are excluded and counted. Intervals are
     suppressed if fewer than 99% of draws contain regional rows. When no
     bootstrap is run, ``n_valid_resamples`` is zero and its fraction is null.
     """

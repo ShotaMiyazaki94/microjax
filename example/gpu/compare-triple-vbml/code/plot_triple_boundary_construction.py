@@ -1,4 +1,8 @@
-"""Plot boundary-root ICRS geometry for one triple-lens source position."""
+"""Show how image arcs on concentric rings trace a triple-lens image.
+
+At the epoch of maximum relative error, plot the arcs in the image plane
+and their total angular extent as a function of radius.
+"""
 
 from __future__ import annotations
 
@@ -31,7 +35,7 @@ def plot_triple_boundary_construction(
     s: float,
     q: float,
     q3: float,
-    r3: float,
+    s3: float,
     psi: float,
     n_limb: int,
     time_value: float,
@@ -39,10 +43,13 @@ def plot_triple_boundary_construction(
     limb_darkening: float,
     output_path: Path,
 ) -> dict:
-    """Save image-plane boundary geometry at one light-curve sample."""
+    """Plot the image arcs for a source centred at ``w_center`` with radius ``rho``.
+
+    Return the sample metadata and save it as JSON beside the figure.
+    """
 
     output_path = Path(output_path)
-    geometry = triple_lens_geometry(s, q, q3, r3, psi)
+    geometry = triple_lens_geometry(s, q, q3, s3, psi)
     w_center = jnp.asarray(w_center, dtype=jnp.complex128)
     w_shifted = w_center - geometry.shifted
     image_limb, mask_limb = calc_source_limb(
@@ -53,22 +60,10 @@ def plot_triple_boundary_construction(
         s=s,
         q=q,
         q3=q3,
-        r3=r3,
+        s3=s3,
         psi=psi,
     )
-    origin_inside = (
-        triple_level_set(
-            0.0j,
-            w_shifted,
-            rho,
-            geometry.shifted,
-            a=geometry.a,
-            e1=geometry.e1,
-            e2=geometry.e2,
-            r3_complex=geometry.r3_complex,
-        )
-        <= 0.0
-    )
+    origin_inside = triple_level_set(0.0j, w_shifted, rho, geometry.shifted, **geometry.midpoint_params) <= 0.0
     lens_positions_midpoint = jnp.asarray(
         [geometry.a, -geometry.a, geometry.r3_complex]
     )
@@ -105,7 +100,6 @@ def plot_triple_boundary_construction(
         radial_intervals[:, 1:] - radial_intervals[:, :1]
     ) * interval_fractions[None, :]
     profile_radii = profile_radii_by_interval.reshape(-1)
-    cell_tolerance = 64.0 * jnp.finfo(jnp.float64).eps
     angular = jax.jit(
         jax.vmap(
             lambda radius: angular_intervals_triple_roots(
@@ -115,11 +109,7 @@ def plot_triple_boundary_construction(
                 w_shifted,
                 rho,
                 geometry.shifted,
-                cell_tolerance,
-                a=geometry.a,
-                e1=geometry.e1,
-                e2=geometry.e2,
-                r3_complex=geometry.r3_complex,
+                **geometry.midpoint_params,
             )
         )
     )(jnp.asarray(profile_radii))
@@ -142,7 +132,7 @@ def plot_triple_boundary_construction(
         s=s,
         q=q,
         q3=q3,
-        r3=r3,
+        s3=s3,
         psi=psi,
     )
     fig = plt.figure(figsize=(12.0, 5.4), layout="constrained")
@@ -208,13 +198,7 @@ def plot_triple_boundary_construction(
         color="tab:blue",
         zorder=4,
     )
-    lens_positions = np.asarray(
-        [
-            -geometry.a + geometry.shifted,
-            geometry.a + geometry.shifted,
-            geometry.r3_complex + geometry.shifted,
-        ]
-    )
+    lens_positions = np.asarray(lens_positions_midpoint + geometry.shifted)
     image_axis.scatter(
         lens_positions.real,
         lens_positions.imag,
@@ -310,7 +294,7 @@ def plot_triple_boundary_construction(
         "s": float(s),
         "q": float(q),
         "q3": float(q3),
-        "r3": float(r3),
+        "s3": float(s3),
         "psi": float(psi),
     }
     output_path.with_suffix(".json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

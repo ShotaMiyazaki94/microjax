@@ -1,17 +1,11 @@
 Binary and triple examples
 ==========================
 
-These examples put the light curve, lens geometry, and parameter derivatives
-in one figure. They are useful starting points for exploring an event of
-your own. The CPU and GPU versions use the same parameters and observation
-times, with linear limb darkening fixed at ``u1=0.5``.
-
-For posterior sampling and an injection–recovery test, see :doc:`../inference`.
-
-Run the commands below from a :doc:`local copy of the repository <../getting_started>`
-with Matplotlib installed. The CPU examples share one
-:download:`script <../../example/cpu/lightcurve.py>`; edit ``params`` and
-``times`` in its ``main()`` function to change the event.
+Run the commands from the root of a
+:ref:`local checkout <installing-from-source>`. The
+:download:`CPU script <../../example/cpu/lightcurve.py>` computes
+the magnification and its :doc:`Jacobian <../autodiff>` at fixed
+``u1=0.5``. The inputs are ``params`` and ``times`` in ``main()``.
 
 Binary lens
 -----------
@@ -20,24 +14,41 @@ Binary lens
 
    python example/cpu/lightcurve.py
 
-This is the event from :doc:`../usage`: a low-mass companion with
-``q=0.001`` and ``s=1``, observed along a trajectory that passes close to a
-caustic. The source radius is ``rho=0.005``. The upper panel shows the
-magnification, and the seven panels below it show how the light curve
-responds to ``t0, tE, u0, q, s, alpha, rho``.
+The Jacobian has 500 rows (epochs) and seven columns in
+:ref:`parameter vector order <lightcurve-vectors>`,
+``t0, tE, u0, q, s, alpha, rho``.
 
 .. figure:: ../../example/cpu/lightcurve.png
-   :alt: Binary magnification with lens geometry and seven parameter derivatives
+   :alt: Binary light curve, lens geometry and seven derivative curves.
    :width: 100%
 
-   The inset shows the source trajectory in blue, caustics in red, and
-   critical curves in green. Black crosses mark the lens positions.
+   In the :ref:`static binary example <setting-up-the-event>`, the blue
+   circles show the source disk at successive epochs. The caustic is red,
+   the critical curves are green and the crosses mark the lenses.
 
-The derivatives are largest around the short feature before the peak.
-They also have different shapes: changing the event time shifts the feature,
-while changing the source radius changes its smoothing. The
-:doc:`differentiation tutorial <../autodiff>` explains how to obtain these
-curves from a model function.
+Each lower panel shows one column of the Jacobian. Changing ``t0``
+shifts the light curve in time. The
+:ref:`derivative with respect to the source radius <looking-at-one-derivative>`
+is largest in absolute value during the steep rise before the peak.
+
+Parallax, lens orbital motion and xallarap
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: sh
+
+   python example/cpu/binary_motion.py
+
+.. figure:: ../_static/binary_motion.png
+   :alt: Four light curves and three source trajectories with the caustic at each of the three peaks of the full model.
+   :width: 100%
+
+   Keplerian :ref:`lens orbital motion (LOM) <binary-motion-example>`
+   changes the caustic but leaves the source trajectory unchanged in
+   fixed sky coordinates. The markers on the red trajectory indicate
+   the source positions at the three peaks of the model with xallarap.
+
+The :download:`comparison script <../../example/cpu/binary_motion.py>`
+writes ``results/cpu/example/binary_motion.png``.
 
 .. _triple-example:
 
@@ -48,53 +59,53 @@ Triple lens
 
    python example/cpu/lightcurve.py --lens triple
 
-Here the first two lenses have ``q=0.1`` and ``s=1.1``. A third lens has
-mass ratio ``q3=0.01`` relative to the primary and lies at ``0.3+1.2j``
-relative to the binary midpoint. The parameter array contains the seven
-binary event parameters followed by ``q3, r3, psi``:
+The triple-lens Jacobian has 1,000 rows and ten columns. The last
+three columns correspond to ``q3, s3, psi``.
+The :ref:`position of lens 3 relative to lens 1 <third-lens-coordinates>`
+is :math:`z_3-z_1=0.85+1.2i`. Its modulus gives ``s3`` and its argument
+gives ``psi`` in radians.
 
 .. code-block:: python
 
-   # t0, tE, u0, q, s, alpha, rho, q3, r3, psi
-   triple_parameters = jnp.array([
-       0.0, 10.0, 0.1, 0.1, 1.1, jnp.deg2rad(50.0), 0.01,
-       0.01, abs(0.3 + 1.2j), jnp.angle(0.3 + 1.2j),
-   ])
-   triple_times = jnp.linspace(-5.0, 10.0, 1000)
-   triple_lightcurve = mj.make_triple_lightcurve(backend="cpu")
-   A_triple = triple_lightcurve(triple_parameters, triple_times, u1=0.5)
+   import jax
+   jax.config.update("jax_enable_x64", True)
 
-The script samples 1000 times and differentiates all ten event parameters,
-adding ``q3, r3, psi`` to the binary parameters. The source coordinate
-origin is still the centre of mass of the first two lenses; see the
-:ref:`coordinate conventions <lens-coordinates>` for the conversion between
-this origin and the binary midpoint.
+   import jax.numpy as jnp
+   import microjax as mj
+
+   d13 = 0.85 + 1.2j  # from lens 1 to lens 3
+   parameters = dict(
+       t0=0.0, tE=10.0, u0=0.1, alpha=jnp.deg2rad(50.0),
+       q=0.1, s=1.1, rho=0.01,
+       q3=0.01, s3=abs(d13), psi=jnp.angle(d13),
+   )
+   times = jnp.linspace(-5.0, 10.0, 1000)
+   A = mj.triple_lightcurve(parameters, times, u1=0.5)
 
 .. figure:: ../../example/cpu/triple_jacobian.png
-   :alt: Triple magnification with lens geometry and ten parameter derivatives
+   :alt: Triple light curve, lens geometry and ten derivative curves.
    :width: 100%
 
-   A triple-lens event and its ten parameter derivatives, calculated on the CPU.
+   The last three panels show the sensitivity to the third lens's
+   mass ratio, distance from lens 1 and position angle.
 
 Running on a GPU
 ----------------
 
-With a GPU-enabled JAX installation, run the corresponding scripts:
+With GPU-enabled JAX, the following scripts use the same events and times.
 
 .. code-block:: sh
 
    python example/gpu/jacobian-binary/code/jacobian.py
    python example/gpu/jacobian-triple/code/jacobian.py
 
-The `binary <https://github.com/ShotaMiyazaki94/microjax/tree/develop/example/gpu/jacobian-binary>`_
-and `triple <https://github.com/ShotaMiyazaki94/microjax/tree/develop/example/gpu/jacobian-triple>`_
-example READMEs describe the timing and output options.
-
 Saved results
 -------------
 
 The CPU script saves ``lightcurve.png``, ``lightcurve.csv`` (time and
-magnification), and ``jacobian_forward.npy`` under ``results/cpu/example/``.
-Triple results go in its ``triple/`` subdirectory. You can load these files
-in a notebook to explore the results without repeating the calculation.
-GPU results go under each script's ``outputs/`` directory.
+magnification) and ``jacobian_forward.npy``. The output directories are
+
+* ``results/cpu/example/`` for the binary lens,
+* ``results/cpu/example/triple/`` for the triple lens.
+
+Each GPU example has its own ``outputs/`` directory.

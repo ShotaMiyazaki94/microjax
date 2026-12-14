@@ -18,9 +18,10 @@ python example/cpu/lightcurve.py
 
 ## Tests and benchmarks
 
-Finite-source code lives in `src/microjax/_magnification/`: `api.py` binds
-the chosen backend, and `cpu/` and `gpu/` contain the numerical implementations.
-Common geometry, coefficients, and multipole selection stay beside `api.py`.
+`src/microjax/lens_geometry.py` defines the mass fractions and coordinate
+shifts used by both point and finite sources. In `src/microjax/_magnification/`,
+`api.py` selects the backend, `coefficients.py` builds the binary quintic,
+and `selection.py` checks where the multipole approximation applies.
 Each backend has a `lightcurve.py` entry point for binary and triple lenses.
 
 Run the tests relevant to the change. For the shared binary/triple CPU
@@ -61,10 +62,13 @@ Edit the guides in `docs_src/` and build the documentation locally:
 python -m sphinx -b html -W docs_src docs
 ```
 
-Open `docs/index.html` to review it. Write guides around a calculation the
-reader can follow: explain the model, show the code and figure, then help
-them interpret the result. Put parameter definitions and solver settings
-in the API reference. Documentation builds use saved figures.
+Open `docs/index.html` to review it. Write in plain technical English for
+microlensing researchers. State the model assumptions, show the code
+and explain the result. Give the units and coordinate conventions where
+they are first used. In figure captions, identify the curves and symbols
+needed to interpret the result. Avoid rhetorical questions and unnecessary
+emphasis. Keep full parameter definitions and solver settings in the API
+reference. Documentation builds use saved figures.
 
 The Documentation workflow builds pull requests and publishes `develop`
 through GitHub Pages. It builds from `docs_src/` and uploads the generated

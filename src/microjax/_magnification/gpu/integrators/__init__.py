@@ -1,10 +1,8 @@
-"""Finite-source integration layer.
+"""Integrate the lensed flux for one source position.
 
-The modules follow the numerical flow rather than the public API surface:
-
-``charts`` selects global or image-local polar coordinates; ``uniform`` and
-``triple`` integrate uniform sources; ``profile`` adds radial brightness
-profiles.
+Uniform sources need only the angular width of each illuminated arc.
+A radial brightness profile also requires quadrature along each arc.
+Local coordinates help resolve small images far from the lens centre.
 """
 
 from .common import BoundaryMagnificationResult

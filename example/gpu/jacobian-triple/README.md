@@ -1,37 +1,29 @@
 # Triple-lens Jacobian on GPU
 
-This example calculates a triple-lens light curve and shows how it changes
-with each event parameter. Run it from the repository root with microJAX,
-Matplotlib, and GPU-enabled JAX installed:
+With microJAX, Matplotlib and GPU-enabled JAX installed, run from the repository root.
 
 ```bash
 python example/gpu/jacobian-triple/code/jacobian.py
 ```
 
-The calculation uses `jax.jacfwd` with limb darkening fixed at `u1=0.5`.
+The [CPU triple event](../../cpu/README.md#triple-lens) has 1,000 observations
+and fixed `u1=0.5`. The ten Jacobian columns follow
+`t0, tE, u0, q, s, alpha, rho, q3, s3, psi`.
+Both separations start at lens 1. The angle `psi` runs counterclockwise
+from the direction of lens 2 to that of lens 3, in radians.
 
-The event has `t0=0`, `tE=10` days, `u0=0.1`, `q=0.1`, `s=1.1`,
-`alpha=50°`, `rho=0.01`, and `q3=0.01`. The third lens is at `0.3+1.2j`
-relative to the midpoint of the first two lenses. There are 1000 observations
-from −5 to 10 days. Jacobian columns follow
-`t0, tE, u0, q, s, alpha, rho, q3, r3, psi`.
+![Triple light curve, image geometry and ten forward derivatives](jacobian.png)
 
-![Triple-lens light curve, image geometry, and ten forward derivatives](jacobian.png)
+Check derivatives near caustics before using them in a fit. At day 8.24324,
+the GPU algorithm with `n_limb=128` gave derivatives with respect to `q3`
+and `s3` about 20% and 9% below the [independent reference values](../../../tools/cpu_triple_cases.json).
+This check and the plot used the GPU algorithm on a CPU with four sources
+per batch. Compare with the CPU integrator at the epochs of interest.
 
-The [CPU example](../../cpu/README.md#triple-lens) evaluates the same event
-with `make_triple_lightcurve(backend="cpu")` and produces the same
-panel layout.
+Use `--quick` for a smaller run, `--u1` for limb darkening and `--n-points`
+for time sampling. The script saves the curves, Jacobian and figures in
+`outputs/` or the directory given by `--output-dir`. In `benchmark.json`,
+the first call includes compilation and later calls reuse it.
 
-## Changing the example
-
-Use `--quick` for a smaller run, `--u1` to change limb darkening, or
-`--n-points` to change the time sampling. `--u1 0` gives a uniform source.
-Run the script with `--help` for all options.
-
-The light curve, Jacobian array, figures, and timing report are saved under
-`outputs/`. Set `--output-dir PATH` to use another directory.
-The timing report separates the first call, which includes compilation,
-from subsequent calls.
-
-For magnification accuracy, see the
-[VBMicrolensing comparison](../compare-triple-vbml/README.md).
+See the [VBMicrolensing comparison](../compare-triple-vbml/README.md)
+for magnification accuracy.

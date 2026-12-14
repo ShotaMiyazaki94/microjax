@@ -1,4 +1,8 @@
-"""Plot saved injection-recovery results without JAX or another sampling run."""
+"""Replot the binary-lens injection and recovery from saved samples and curves.
+
+The light-curve residuals use the injected flux as their baseline. The
+corner plot includes the conditional source and blend flux draws.
+"""
 
 import json
 from pathlib import Path
@@ -31,6 +35,7 @@ OUTPUT = Path(__file__).resolve().parents[2] / "results" / "hmc" / "binary"
 
 
 def plot_results():
+    """Write lightcurve.png and corner.png alongside the saved NUTS results."""
     output = OUTPUT
     config = json.loads((output / "run.json").read_text())
     names = config["parameter_names"]
