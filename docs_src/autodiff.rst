@@ -6,8 +6,8 @@ For the :doc:`binary event <usage>`, the derivative
 :math:`\partial A/\partial\rho` measures how strongly the magnification
 responds to a small change in radius at each observation time.
 
-Writing a model function
-------------------------
+Setting up the event
+--------------------
 
 Use the same seven parameters and 500 observation times as before.
 
@@ -17,7 +17,6 @@ Use the same seven parameters and 500 observation times as before.
    jax.config.update("jax_enable_x64", True)
 
    import jax.numpy as jnp
-   import matplotlib.pyplot as plt
    import microjax as mj
 
    times = jnp.linspace(-5.0, 10.0, 500)
@@ -25,8 +24,6 @@ Use the same seven parameters and 500 observation times as before.
        t0=0.0, tE=10.0, u0=0.1, alpha=jnp.deg2rad(50.0),
        q=0.001, s=1.0, rho=0.005,
    )
-
-.. _values-and-derivatives-in-one-call:
 
 Calculating the Jacobian
 ------------------------
@@ -37,30 +34,25 @@ times and limb darkening fixed. Use floating-point values for all
 parameters you differentiate. The CPU integrator's adaptive loops
 require forward mode.
 
-For the plot we also need the magnification. Returning ``A`` twice
-with ``has_aux=True`` lets JAX differentiate the first copy and pass
-the second through unchanged in one model evaluation.
-
 .. code-block:: python
 
-   def with_value(parameters, times):
-       A = mj.binary_lightcurve(parameters, times, u1=0.5)
-       return A, A
-
-   value_and_jacobian = jax.jit(jax.jacfwd(with_value, has_aux=True))
-   jacobian, A = value_and_jacobian(parameters, times)
+   jacobian = jax.jacfwd(mj.binary_lightcurve)(parameters, times, u1=0.5)
    print(jacobian["rho"].shape)  # (500,)
 
 The derivative dictionary has the same keys as ``parameters``.
-For a fit using a :ref:`parameter vector <lightcurve-vectors>`,
-the Jacobian is a matrix with one row per time and one column
-per parameter. See :doc:`working_with_jax` for compilation and GPU use.
+For example, ``jacobian["rho"][i]`` gives the change in magnification
+per unit change in source radius at ``times[i]``.
+If your fitter expects a matrix, :ref:`choose the free parameters
+<fitting-motion-parameters>` to get one column for each of them.
 
 Looking at one derivative
 -------------------------
 
 .. code-block:: python
 
+   import matplotlib.pyplot as plt
+
+   A = mj.binary_lightcurve(parameters, times, u1=0.5)
    fig, axes = plt.subplots(2, 1, figsize=(7, 5), sharex=True,
                             layout="constrained")
    axes[0].plot(times, A, color="C0")
@@ -83,8 +75,27 @@ The maximum and minimum are only about two hours apart. The
 little of this structure. For fixed source and blend fluxes, multiply
 the derivative by :math:`F_s` to obtain the response in flux units.
 
+.. _values-and-derivatives-in-one-call:
+
+Magnification and derivatives in one call
+-----------------------------------------
+
+For repeated fits, evaluate the model once per parameter set.
+With ``has_aux=True``, JAX differentiates the first output of
+``with_value`` and returns the second unchanged.
+
+.. code-block:: python
+
+   def with_value(parameters, times):
+       A = mj.binary_lightcurve(parameters, times, u1=0.5)
+       return A, A
+
+   value_and_jacobian = jax.jit(jax.jacfwd(with_value, has_aux=True))
+   jacobian, A = value_and_jacobian(parameters, times)
+
 The :doc:`binary and triple examples <examples/index>` plot all seven
-binary or ten triple derivatives.
+binary or ten triple derivatives. See :doc:`working_with_jax` for
+compilation and GPU use.
 
 .. _cpu-crossing-derivatives:
 

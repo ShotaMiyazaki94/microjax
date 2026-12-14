@@ -3,8 +3,8 @@ Earth ephemerides
 
 .. currentmodule:: microjax.trajectory
 
-For annual parallax, start with :func:`set_parallax_ephem` and
-:func:`parallax_offsets` as in the :ref:`binary example
+For annual parallax, start with :func:`~microjax.earth_observer`
+as in the :ref:`binary example
 <a-moving-binary-with-parallax-and-xallarap>`. The functions below
 let you replace the bundled Earth orbit or inspect its projection.
 

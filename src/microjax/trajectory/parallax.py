@@ -431,14 +431,22 @@ def set_parallax_ephem(
     """Prepare an Earth ephemeris projector for :func:`parallax_offsets`.
 
     Give ``tref`` in JD minus 2450000 and ICRS ``RA, Dec`` in degrees.
-    Supply an evenly sampled ``eph`` or use the bundled Earth ephemeris.
+    Supply an evenly sampled ``eph`` or use the bundled Earth ephemeris
+    (2000–2050). Use dates on the same scale for ``tref`` and the event.
     For light-time corrected dates, the default ``use_HJD=True`` recovers
     observation times in ``light_time_iters`` iterations. Set it to
     ``False`` if the dates are already observation times.
     """
+    tref_abs = tref + 2_450_000.0
     if eph is None:
         eph = load_builtin_earth_ephemeris()
-    tref_abs = tref + 2_450_000.0
+        # Check the fixed date once when preparing the observer, outside JIT.
+        covered = (eph.t[0] <= tref_abs) & (tref_abs <= eph.t[-1])
+        if not isinstance(covered, jax.core.Tracer) and not covered:
+            raise ValueError(
+                "tref is outside the bundled Earth ephemeris (2000–2050). "
+                "Use dates minus 2450000 for tref, t0 and times, e.g. 8400.0 for 2458400.0."
+            )
     return EarthOrbitalParallaxProjector(
         eph,
         RA,

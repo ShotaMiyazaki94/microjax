@@ -217,6 +217,29 @@ def test_motion_inputs_require_complete_parameters_and_one_specification_per_eff
         mj.binary_lightcurve(dict(lens, q_source=0.5), times)
 
 
+def test_light_curve_and_geometry_reject_offsets_that_would_broadcast():
+    lens = dict(t0=8400.0, tE=30.0, u0=0.1, q=0.03, s=1.1, alpha=0.7, rho=0.01)
+    times = jnp.array([8390.0, 8400.0, 8410.0])
+    for evaluate in (mj.binary_lightcurve, mj.binary_lightcurve.geometry):
+        with pytest.raises(ValueError, match="piEN and piEE.*observer"):
+            evaluate(lens, times, parallax=(0.15, 0.22))
+        with pytest.raises(ValueError, match="xi and period"):
+            evaluate(lens, times, xallarap=(0.01, 50.0))
+        with pytest.raises(ValueError, match="shape of times"):
+            evaluate(lens, times, parallax=(jnp.zeros_like(times), jnp.zeros(1)))
+
+
+def test_precomputed_offsets_accept_pairs_and_stacked_arrays_under_jit(monkeypatch):
+    monkeypatch.setattr(cpu_lightcurve, "mag_binary", _mock_magnification)
+    curve = jax.jit(mj.make_binary_lightcurve())
+    lens = dict(t0=0.0, tE=10.0, u0=0.1, q=0.03, s=1.1, alpha=0.0, rho=0.01)
+    times = jnp.array([-1.0, 0.0, 2.0])
+    offsets = (0.1 * times, 0.03 * times**2)
+    expected = curve(lens, times) + offsets[0] + 2 * offsets[1]
+    np.testing.assert_allclose(curve(lens, times, parallax=offsets), expected)
+    np.testing.assert_allclose(curve(lens, times, xallarap=jnp.stack(offsets)), expected)
+
+
 @pytest.mark.parametrize(
     "factory, orbit_params",
     [

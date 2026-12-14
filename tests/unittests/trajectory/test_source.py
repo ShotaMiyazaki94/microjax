@@ -3,6 +3,7 @@
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from microjax import trajectory as tr
 
@@ -59,6 +60,12 @@ def test_eccentric_source_orbit_at_known_anomalies():
     np.testing.assert_allclose(actual, expected, rtol=0, atol=2e-15)
     velocity_at_ref = jax.jacfwd(lambda t: tr.xallarap_offsets(t, **offsets))(100.0)
     np.testing.assert_allclose(velocity_at_ref, 0, rtol=0, atol=1e-15)
+
+
+@pytest.mark.parametrize("tref", [0.0, 2458400.0])
+def test_bundled_ephemeris_rejects_relative_days_and_full_julian_dates(tref):
+    with pytest.raises(ValueError, match="tref.*2450000"):
+        tr.set_parallax_ephem(tref, RA=270.0, Dec=-30.0)
 
 
 def test_parallax_and_xallarap_are_added_before_lens_rotation():

@@ -13,9 +13,11 @@ and the :ref:`conversion to VBMicrolensing <vbm-coordinates>`.
 A Keplerian binary
 ------------------
 
-Take the :ref:`longer binary event <binary-motion-example>` and first
-include only the lens orbit. The separation and lens orientation
-refer to ``tref``. Dates here are in HJD minus 2450000.
+Start with the :ref:`longer binary event <binary-motion-example>`
+and include only the lens orbit. Here ``t0`` is the time of closest
+approach on the unperturbed track. We choose the same date for
+``tref``, when the binary has separation ``s`` and the track makes
+an angle ``alpha`` with the lens axis. All dates are in HJD − 2450000.
 
 .. code-block:: python
 
@@ -39,9 +41,10 @@ refer to ``tref``. Dates here are in HJD minus 2450000.
 Adding parallax and xallarap
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-For **annual parallax**, prepare the observer once per event using
-the sky coordinates in degrees. Add the north and east components
-of the microlens parallax vector to the fit.
+All five :doc:`light curves <magnification>` accept the same motion
+parameters. For **annual parallax**, prepare the observer once per
+event using the sky coordinates in degrees. Add the north and east
+components of the microlens parallax vector to the dictionary.
 
 .. code-block:: python
 
@@ -64,12 +67,16 @@ orbit. See :func:`xallarap_offsets` for the angle conventions.
    # The same source orbit without annual parallax
    A_xal = curve(dict(parameters, **source), times, u1=0.5, tref=tref)
 
-The observer fixes the parallax epoch. The light curve's ``tref`` sets
-the reference epoch of both orbits. Pass it explicitly when fitting
-``t0`` to keep that epoch fixed as ``t0`` varies.
+.. _fitting-motion-parameters:
 
-The :doc:`Jacobian <../autodiff>` includes derivatives for every
-parameter in ``both``. The observer and reference epoch stay fixed.
+Fitting a subset of parameters
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+As ``t0`` varies, the observer keeps the parallax reference date fixed.
+Pass ``tref`` to the light curve to keep both orbits referenced to
+that same date. Without ``tref``, the orbits use the current ``t0``.
+
+For derivatives by name, differentiate the full dictionary.
 
 .. code-block:: python
 
@@ -77,14 +84,32 @@ parameter in ``both``. The observer and reference epoch stay fixed.
    dA_dpiEN = jac["piEN"]
    dA_dxi = jac["xi"]
 
-All five :doc:`light curves <magnification>` accept these same parameters.
-For a custom trajectory, pass ``parallax=`` or ``xallarap=`` as a pair
-of offsets instead of the corresponding dictionary entries.
+For a fitter that takes a vector, list the parameters it can vary.
+Here the lens orbit and the orientation of the source orbit stay fixed.
+
+.. code-block:: python
+
+   free = ("t0", "piEN", "piEE", "xi", "period")
+   x0 = jnp.array([both[key] for key in free])
+
+   def model(x):
+       params = both.copy()
+       params.update(zip(free, x))
+       return curve(params, times, u1=0.5, observer=observer, tref=tref)
+
+   J = jax.jacfwd(model)(x0)  # (801, 5)
+
+The :doc:`Jacobian <../autodiff>` has one row per observation.
+The columns follow ``free``. For example, ``J[:, 1]`` gives the
+same derivative as ``jac["piEN"]``.
 
 From offsets to source positions
 ---------------------------------
 
-Write the sum of the two offsets as :math:`(\Delta\tau, \Delta\beta)`.
+For a custom trajectory, supply precomputed ``parallax=`` or
+``xallarap=`` offsets as two arrays matching ``times``. Omit the
+corresponding motion parameters and, for precomputed parallax, the
+observer. Write the sum of the offsets as :math:`(\Delta\tau, \Delta\beta)`.
 The :ref:`lens-frame diagram <rotating-lens-coordinates>` shows why the
 lens rotation :math:`\theta_L(t)` is subtracted from the track angle.
 
@@ -197,5 +222,7 @@ Annual parallax
 
 .. autofunction:: parallax_offsets
 
-The bundled ephemeris covers 2000–2050. For a custom table or a
-Keplerian approximation to Earth's orbit, see :doc:`ephemeris`.
+Keep the reference date and all observation dates within the bundled
+ephemeris (2000–2050). Preparing the observer checks a fixed ``tref``.
+The light curve does not check each observation date. For a custom
+table or a Keplerian approximation to Earth's orbit, see :doc:`ephemeris`.

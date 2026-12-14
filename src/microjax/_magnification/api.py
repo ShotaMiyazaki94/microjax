@@ -60,6 +60,19 @@ def _split_parameters(parameters, names):
     return tuple(parameters), {}, {}
 
 
+def _check_offsets(name, offsets, times, hint):
+    """Catch physical parameters that would broadcast as a constant shift."""
+    shape = jnp.shape(times)
+    if isinstance(offsets, (tuple, list)):
+        valid = len(offsets) == 2 and all(getattr(component, "shape", None) == shape for component in offsets)
+    else:
+        valid = jnp.shape(offsets) == (2, *shape)
+    if not valid or len(shape) != 1:
+        raise ValueError(
+            f"{name} expects two offset arrays (delta_tau, delta_beta), each with the shape of times {shape}. {hint}"
+        )
+
+
 def _lightcurve_inputs(parameters, times, names, tref, observer, parallax, xallarap):
     """Resolve each motion once, keeping the observer's reference epoch fixed."""
     values, parallax_params, source_orbit = _split_parameters(parameters, names)
@@ -72,6 +85,10 @@ def _lightcurve_inputs(parameters, times, names, tref, observer, parallax, xalla
         if len(parallax_params) != len(_PARALLAX) or observer is None:
             raise ValueError("Annual parallax requires piEN and piEE in the parameter dictionary and an observer.")
         parallax = parallax_offsets(times, projector=observer, **parallax_params)
+    elif parallax is not None:
+        _check_offsets(
+            "parallax", parallax, times, "Put piEN and piEE in the parameter dictionary and pass an observer."
+        )
 
     if source_orbit:
         if xallarap is not None:
@@ -79,6 +96,8 @@ def _lightcurve_inputs(parameters, times, names, tref, observer, parallax, xalla
         if "xi" not in source_orbit or "period" not in source_orbit:
             raise ValueError("Xallarap requires xi and period in the parameter dictionary.")
         xallarap = xallarap_offsets(times, tref=tref, **source_orbit)
+    elif xallarap is not None:
+        _check_offsets("xallarap", xallarap, times, "Put xi and period in the parameter dictionary.")
 
     return values, tref, parallax, xallarap
 
@@ -241,8 +260,8 @@ def _binary_lightcurve(name, orbit, extra_names, backend, config, return_info):
         observer=earth_observer(...). For source motion, add xi and period,
         optionally inclination, phase, node, ecc and omega. Lens and source
         orbits use tref (default t0). The observer has its own fixed epoch.
-        You can also pass precomputed (delta_tau, delta_beta) pairs through
-        parallax or xallarap for either input format.
+        For precomputed parallax or xallarap, pass (delta_tau, delta_beta)
+        arrays matching times.
 
         Use .geometry(parameters, times, ...) for the source track and caustics.
         """

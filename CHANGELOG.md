@@ -13,8 +13,10 @@ This release introduces a new API for binary- and triple-lens modeling.
 - All five models accept annual parallax and xallarap. For parallax, add
   `piEN` and `piEE` to the parameter dictionary and pass an `earth_observer`.
   For xallarap, add `xi` and `period` with optional `inclination`, `phase`,
-  `node`, `ecc` and `omega`. Precomputed `parallax` and `xallarap` offsets
-  still work with dictionaries and vectors.
+  `node`, `ecc` and `omega`. Precomputed `parallax` and `xallarap` each
+  require two offset arrays matching `times`. Scalar pairs raise `ValueError`.
+  With the bundled Earth ephemeris, `earth_observer` checks that a fixed
+  `tref` falls within 2000–2050. Use dates minus 2450000.
 - Pass a dictionary to get derivatives by name with `jax.jacfwd`. For an
   array, `parameter_names` gives the input and Jacobian column order.
   Binary parameters are `[t0, tE, u0, q, s, alpha, rho]`. Triples append

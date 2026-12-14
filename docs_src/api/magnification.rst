@@ -1,20 +1,18 @@
 Finite-source magnification
 ===========================
 
-With observation times, choose a light curve below. With a custom
-trajectory, pass :ref:`source positions <source-position-api>`.
-Both return one magnification per input. Use a :ref:`configured
-function <configured-magnification>` for GPU evaluation or CPU warnings.
+To calculate a light curve, choose the function for your lens model
+below. If you already know the source positions, go directly to
+:ref:`source-position-api`.
 
 .. _event-light-curves:
 
 Light curves from parameters
 ----------------------------
 
-Pass a dictionary of physical parameters or a :ref:`vector <lightcurve-vectors>`
-and a one-dimensional array of observation times. The default solver
-uses the CPU algorithm. The linear limb-darkening coefficient ``u1``
-defaults to zero.
+Pass a dictionary of physical parameters and a one-dimensional array
+of observation times. The result contains one magnification per time.
+The linear limb-darkening coefficient ``u1`` defaults to zero.
 
 .. code-block:: python
 
@@ -84,30 +82,6 @@ For a triple, measure ``s3`` and ``psi`` from lens 1.
    * - ``alpha``
      - Trajectory angle from the binary axis at ``tref`` (default ``t0``), in radians.
 
-.. _lightcurve-vectors:
-
-Parameter vectors and derivatives
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-For an array, use the order in ``parameter_names``. Every model
-starts with ``t0, tE, u0, q, s, alpha, rho`` and appends the extra
-parameters in the table above. This fixed order excludes parallax
-and xallarap. Keep the dictionary when fitting those parameters.
-
-.. code-block:: python
-
-   names = mj.binary_lightcurve.parameter_names
-   vector = jnp.array([parameters[key] for key in names])
-   A = mj.binary_lightcurve(vector, times, u1=0.5)
-
-With either input format, you can supply precomputed offsets through
-``parallax=`` or ``xallarap=``. Supply each effect only once.
-
-Use floating-point values for every parameter you differentiate.
-With a vector, :doc:`jax.jacfwd <../autodiff>` gives one column per
-parameter in that order. With a dictionary, use ``jacobian["rho"]``
-for the source-radius derivative.
-
 When porting a VBMicrolensing fit, convert logarithms to physical
 values and check the :ref:`parameter order and angle <vbm-coordinates>`.
 
@@ -142,6 +116,25 @@ of :func:`~microjax.point_source.critical_and_caustic_curves`.
 
 .. autoclass:: microjax.lens_geometry.LightCurveGeometry
    :members: plot
+
+.. _lightcurve-vectors:
+
+Parameter vectors and derivatives
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+With a dictionary, :doc:`jax.jacfwd <../autodiff>` returns derivatives
+by name, such as ``jacobian["rho"]``. To fit parallax, xallarap or a
+subset of the parameters, :ref:`choose the free parameters by name
+<fitting-motion-parameters>` and keep the full dictionary in the model.
+
+For a fixed-order vector, each function's ``parameter_names`` gives
+the input order and the Jacobian column order. The first seven entries
+are ``t0, tE, u0, q, s, alpha, rho``, followed by the extra parameters
+in the model table. This order excludes parallax and xallarap.
+
+With either input format, ``parallax=`` and ``xallarap=`` accept
+precomputed ``(delta_tau, delta_beta)`` arrays matching ``times``.
+Supply each effect only once.
 
 .. _source-position-api:
 
