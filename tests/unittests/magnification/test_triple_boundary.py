@@ -91,7 +91,8 @@ def test_triple_uniform_boundary_reverse_matches_forward_mode():
     primal, _ = jax.jvp(magnification, (q3,), (jnp.ones_like(q3),))
     forward = jax.jacfwd(magnification)(q3)
     reverse = jax.grad(magnification)(q3)
-    assert float(primal) == float(value)
+    # Separate JAX traces can round the integrated image area differently.
+    assert np.isclose(float(primal), float(value), rtol=1e-11, atol=0.0)
     assert np.isfinite(float(reverse))
     assert np.isclose(float(reverse), float(forward), rtol=1e-6, atol=1e-8)
 
