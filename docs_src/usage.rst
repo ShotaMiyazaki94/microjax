@@ -128,12 +128,12 @@ Parallax + LOM. Only the lens configuration changes between them.
 
 .. figure:: _static/binary_motion.png
    :width: 100%
-   :alt: Four light curves above three source tracks. The peaks of the red curve match the source positions and caustics at days −36.8, +0.8 and +30.6.
+   :alt: Four light curves on the left and three source tracks on the right. The peaks of the red curve match the source positions and caustics at days −36.8, +0.8 and +30.6.
 
-   Follow the red curve from left to right and the red track from
-   bottom to top. The circle, square and triangle mark the same three
-   peaks. Each line sample beside a date identifies the caustic at
-   that peak. The symbols mark source centres.
+   Match each peak on the left to the source centre on the right
+   using the circle, square and triangle. The source moves upwards
+   along the red track. The line sample beside each date identifies
+   the caustic at that peak.
 
 The source passes close to three cusps in succession. To isolate
 xallarap, compare the dotted orange curve with the solid red curve.
@@ -174,14 +174,28 @@ of ``A_full`` while keeping the source track fixed.
    ]
    with_xallarap = snapshots[0].source
 
-   fig, ax = plt.subplots()
-   ax.plot(static.real, static.imag, "--", color="#515b67")
-   ax.plot(parallax.real, parallax.imag, "-.", color="#087e98")
-   ax.plot(with_xallarap.real, with_xallarap.imag, color="#942942")
+   fig, (ax, plane) = plt.subplots(
+       1, 2, figsize=(8.6, 4.5), width_ratios=[1.27, 1], layout="constrained"
+   )
+   days = times - tref
+   ax.plot(days, A_static, "--", color="#515b67", label="Static")
+   ax.plot(days, A_parallax, "-.", color="#087e98", label="Parallax")
+   ax.plot(days, A_lom, ":", color="#b87329", label="Parallax + LOM")
+   ax.plot(days, A_full, color="#942942", label="Parallax + LOM + xallarap")
+   ax.set(xlabel="Days from the reference epoch", ylabel="Magnification")
+
+   plane.plot(static.real, static.imag, "--", color="#515b67", label="Static")
+   plane.plot(parallax.real, parallax.imag, "-.", color="#087e98",
+              label="Parallax")
+   plane.plot(with_xallarap.real, with_xallarap.imag, color="#942942",
+              label="Parallax + xallarap")
    for snapshot, style in zip(snapshots, ("--", "-", ":")):
        c = snapshot.caustics
-       ax.plot(c.real.T, c.imag.T, style, color="#24374a")
-   ax.set_aspect("equal")
+       plane.plot(c.real.T, c.imag.T, style, color="#24374a")
+   plane.set(aspect="equal", xlabel="x", ylabel="y")
+   for panel in (ax, plane):
+       panel.legend(loc="lower center", bbox_to_anchor=(0.5, 1),
+                    ncol=2, frameon=False, columnspacing=1)
    plt.show()
 
 The :download:`complete script <../example/cpu/binary_motion.py>`

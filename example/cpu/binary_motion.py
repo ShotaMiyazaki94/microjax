@@ -38,17 +38,18 @@ def plot_peaks(ax, plane, days, magnification, peaks, snapshots):
         plane.plot(w.real, w.imag, **dot)
 
         # Label the caustic line style beside the matching source position.
-        plane.plot([-0.81, -0.68], [w.imag, w.imag], style, color=color, lw=1.5)
-        plane.text(-0.40, w.imag, f"${days[i]:+.1f}$ d", color=color, ha="right", va="center", fontsize=11)
+        plane.plot([-0.94, -0.81], [w.imag, w.imag], style, color=color, lw=1.5)
+        plane.text(-0.40, w.imag, f"${days[i]:+.1f}$ d", color=color, ha="right", va="center")
 
     plane.set(
         aspect="equal",
-        xlim=(-0.89, 0.82),
+        xlim=(-1.0, 0.78),
         ylim=(-0.87, 1.055),
+        xticks=[-0.5, 0, 0.5],
+        yticks=[-0.5, 0, 0.5, 1],
         xlabel=r"$x$ ($\theta_{\rm E}$)",
         ylabel=r"$y$ ($\theta_{\rm E}$)",
     )
-    plane.legend(loc="upper right", title="Source tracks", frameon=False)
 
 
 def main():
@@ -73,9 +74,7 @@ def main():
     A_full = curve(full, times, u1=0.5, observer=observer, tref=tref)
 
     days = np.asarray(times - tref)
-    fig, (ax, plane) = plt.subplots(
-        2, 1, figsize=(8.4, 9.2), layout="constrained", gridspec_kw=dict(height_ratios=[1, 1.86], hspace=0.08)
-    )
+    fig, (ax, plane) = plt.subplots(1, 2, figsize=(8.6, 4.5), width_ratios=[1.27, 1], layout="constrained")
     models = [
         ("Static", STATIC, "--", A_static),
         ("Parallax", PARALLAX, "-.", A_parallax),
@@ -84,9 +83,8 @@ def main():
     ]
     for label, color, style, A in models:
         ax.plot(days, A, style, color=color, lw=1.8, label=label)
-    ax.set(xlabel=r"Days from $t_{\rm ref}$", ylabel="Magnification", xlim=(-80, 80))
+    ax.set(xlabel=r"Days from $t_{\rm ref}$", ylabel="Magnification", xlim=(-80, 80), xticks=[-80, -40, 0, 40, 80])
     ax.spines[["top", "right"]].set_visible(False)
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncol=4, frameon=False, columnspacing=1.15)
 
     # In fixed sky axes, the two models with parallax but no xallarap share a track.
     static = mj.binary_lightcurve.geometry(base, times).source
@@ -99,6 +97,8 @@ def main():
     peaks = np.flatnonzero((A[1:-1] > A[:-2]) & (A[1:-1] > A[2:])) + 1
     snapshots = [curve.geometry(full, times, observer=observer, tref=tref, epoch=times[i]) for i in peaks]
     plot_peaks(ax, plane, days, A, peaks, snapshots)
+    for panel in (ax, plane):
+        panel.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncol=2, frameon=False, columnspacing=1)
 
     output = Path(__file__).resolve().parents[2] / "results" / "cpu" / "example"
     output.mkdir(parents=True, exist_ok=True)
