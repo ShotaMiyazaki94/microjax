@@ -92,18 +92,17 @@ Parameter derivatives
 
 The adaptive CPU integrator requires forward-mode differentiation.
 By default, ``jax.jacfwd`` differentiates the first argument. Here it
-computes the derivatives with respect to the seven entries in
-``parameters`` at :math:`\rho=0.005`, holding the 500 observation
-times and ``u1`` fixed.
+computes the derivatives with respect to all seven event parameters,
+holding the 500 observation times and ``u1`` fixed.
 
 .. code-block:: python
 
    obs_times = jnp.linspace(-5.0, 10.0, 500)
    jacobian = jax.jacfwd(mj.binary_lightcurve)(parameters, obs_times, u1=0.5)
-   dA_drho = jacobian["rho"]  # shape (500,)
+   dA_dq = jacobian["q"]  # shape (500,)
 
-For a dictionary input, ``jacobian["rho"][i]`` gives
-:math:`\partial A(t_i)/\partial\rho`. Use floating-point values for all
+For a dictionary input, ``jacobian["q"][i]`` gives
+:math:`\partial A(t_i)/\partial q`. Use floating-point values for all
 parameters. The :ref:`parameter vector <lightcurve-vectors>` and
 the columns of the Jacobian follow ``parameter_names``.
 
@@ -116,7 +115,7 @@ the columns of the Jacobian follow ``parameter_names``.
 .. include:: _includes/jacobian_plot.inc
 
 .. figure:: ../example/cpu/lightcurve.png
-   :alt: Binary light curve with the lens geometry and seven partial derivatives. The derivative with respect to source radius changes sign on the rise to the peak.
+   :alt: Binary light curve with the lens geometry and seven partial derivatives in parameter vector order.
    :width: 100%
 
    The top panel shows the light curve on the 5,001-point grid.
@@ -124,14 +123,6 @@ the columns of the Jacobian follow ``parameter_names``.
    observation times. In the inset, blue circles mark the source disk,
    red curves show the caustics, green curves show the critical curves
    and crosses mark the lenses.
-
-.. _source-radius-comparison:
-.. _effect-of-the-source-radius:
-
-In the last panel, :math:`\partial A/\partial\rho` changes sign
-during the steep rise to the peak. The :ref:`HMC example
-<looking-at-one-derivative>` shows how the observing cadence
-affects the constraint on :math:`\rho`.
 
 .. _values-and-derivatives-in-one-call:
 
@@ -174,8 +165,6 @@ For source flux :math:`F_s` and blend flux :math:`F_b`, the model flux is
 
    F(t) = F_s A(t) + F_b.
 
-For fixed :math:`F_s` and :math:`F_b`, the flux derivative is
-:math:`\partial F/\partial\rho=F_s\,\partial A/\partial\rho`.
 The baseline flux is :math:`F_s+F_b`. Use
 :func:`~microjax.likelihood.linear_chi2` to fit :math:`F_s` and
 :math:`F_b` for each photometric data set.

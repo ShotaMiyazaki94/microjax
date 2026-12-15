@@ -24,7 +24,7 @@ Example results
    Only the data include measurement noise.
 
 .. figure:: _static/hmc_corner.png
-   :alt: Posterior distributions for seven event parameters and two fluxes. The source radius spans nearly two decades.
+   :alt: Joint and marginal posterior distributions for the seven event parameters and two fluxes.
    :width: 100%
    :target: _static/hmc_corner.png
 
@@ -58,76 +58,6 @@ This run used microJAX
 JAX 0.8.0 and NumPyro 0.19.0 in double precision. We retained 1,000
 draws from one chain after 500 warm-up steps. No divergences occurred
 and no iteration reached the maximum tree depth.
-
-.. _looking-at-one-derivative:
-
-Source radius and cadence
-~~~~~~~~~~~~~~~~~~~~~~~~~
-
-The 95% interval for :math:`\rho` extends almost to the prior lower
-bound of :math:`10^{-4}`. For the injected model, the source radius
-crossing time :math:`t_* = \rho t_E = 1.2` hours is shorter than the
-four-hour cadence. Only one observation falls in the 2.2 hours
-between the maximum and minimum of :math:`\partial A/\partial\rho`
-in the :ref:`binary example <parameter-derivatives>`.
-
-.. figure:: _static/hmc_cadence.png
-   :alt: Model flux differences in units of the photometric uncertainty. Only the observation on day −0.585 samples a difference larger than one sigma.
-   :width: 100%
-
-   The curves show :math:`\Delta F = F(t;\rho)-F_{\rm inj}(t)`
-   in units of the photometric uncertainty. We vary only :math:`\rho`
-   from its injected value of 0.005. Symbols mark the model differences
-   at the simulated observation times. The grey band spans
-   :math:`\pm 1\sigma`.
-
-Reducing :math:`\rho` to 0.001 increases the model flux by
-:math:`1.65\sigma` on day −0.585. At each of the other 359 epochs
-the change is smaller than :math:`0.23\sigma` in absolute value.
-
-.. raw:: html
-
-   <details><summary>Plotting code for the model flux differences</summary>
-
-.. code-block:: python
-
-   import jax
-   jax.config.update("jax_enable_x64", True)
-
-   import jax.numpy as jnp
-   import matplotlib.pyplot as plt
-   import microjax as mj
-
-   params = dict(t0=0.0, tE=10.0, u0=0.1, q=0.001, s=1.0,
-                 alpha=jnp.deg2rad(50.0))
-
-   def flux(t, rho):
-       A = mj.binary_lightcurve(dict(params, rho=rho), t, u1=0.5)
-       return A + 0.2  # F_s = 1, F_b = 0.2
-
-   t = jnp.linspace(-1.4, -0.2, 1201)
-   obs = jnp.linspace(-30.0, 30.0, 360)
-   inj = flux(t, 0.005)
-   inj_obs = flux(obs, 0.005)
-
-   fig, ax = plt.subplots(figsize=(7, 3.3), layout="constrained")
-   ax.axhspan(-1, 1, color="0.95")
-   ax.axhline(0, color="0.7", lw=0.8)
-   for rho, color, line, marker in [
-       (0.001, "#31688e", "-", "o"),
-       (0.010, "#b45f2a", "--", "s"),
-   ]:
-       delta = (flux(t, rho) - inj) / (0.03 * inj)
-       sampled = (flux(obs, rho) - inj_obs) / (0.03 * inj_obs)
-       ax.plot(t, delta, line, color=color, label=rf"$\rho={rho:.3f}$")
-       ax.plot(obs, sampled, marker, color=color, mec="white", ms=7)
-   ax.set(xlim=(-1.4, -0.2), xlabel="Time (days)", ylabel=r"$\Delta F/\sigma$")
-   ax.legend(frameon=False, loc="upper left", ncol=2)
-   plt.show()
-
-.. raw:: html
-
-   </details>
 
 Running the example
 -------------------
