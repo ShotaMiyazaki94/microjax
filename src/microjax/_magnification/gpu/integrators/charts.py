@@ -17,6 +17,7 @@ from ..geometry.topology import (
     RADIAL_INTERVAL_CAPACITY,
     RADIAL_OK,
     RadialTopology,
+    combine_status,
     define_radial_topology,
     track_limb_images,
 )
@@ -298,7 +299,7 @@ def _triple_compact_mixed_topology(
     centers = jnp.where(packed_active, combined_centers[indices], 0.0 + 0.0j)
     owners = jnp.where(packed_active, combined_owners[indices], -1)
     interval_parameters = jnp.stack((centers, owners.astype(image_limb.dtype)), axis=1)
-    local_status = jnp.bitwise_or.reduce(
+    local_status = combine_status(
         jnp.where(chart_active, local_topologies.status, jnp.int32(0))
     )
     status = jnp.bitwise_or(host_topology.status, local_status)
@@ -653,7 +654,7 @@ def _planetary_mixed_topology(
     packed_active = jnp.arange(capacity) < n_intervals
     intervals = jnp.where(packed_active[:, None], combined_intervals[indices], 0.0)
     interval_centers = jnp.where(packed_active, combined_centers[indices], 0.0 + 0.0j)
-    local_status = jnp.bitwise_or.reduce(
+    local_status = combine_status(
         jnp.where(chart_active, local_topologies.status, jnp.int32(0))
     )
     status = jnp.bitwise_or(host_topology.status, local_status)

@@ -145,12 +145,14 @@ def _physical_line_level_and_slope(radius, offset, direction, w_center, rho, len
     return level, slope
 
 
+@jax.custom_jvp
 def physical_line_level_set_roots(offset, direction, w_center, rho, lens):
     """Try one Newton correction to each real root using the original lens map.
 
     Accept a step only if the residual does not grow and the step stays
     within a quarter of the gap to the nearest other real root. This keeps
-    close entry and exit points separate. Complex roots pass through unchanged.
+    close entry and exit points separate. Non-real roots are retained for
+    classification only. The derivative follows finite real crossings.
     """
     roots = line_level_set_roots(offset, direction, w_center, rho, lens=lens)
     real = roots.imag == 0
@@ -176,19 +178,7 @@ def physical_line_level_set_roots(offset, direction, w_center, rho, lens):
     return jnp.where(real, corrected.astype(roots.dtype), roots)
 
 
-@jax.custom_jvp
-def real_crossings(offset, direction, w_center, rho, lens):
-    """Return signed line coordinates and separate masks for real and finite roots.
-
-    Non-real roots have placeholder coordinate zero. Callers combine the
-    masks before pairing the crossings.
-    """
-    roots = physical_line_level_set_roots(offset, direction, w_center, rho, lens)
-    real = roots.imag == 0
-    return jnp.where(real, roots.real, 0.0), real, jnp.isfinite(roots)
-
-
-@real_crossings.defjvp
+@physical_line_level_set_roots.defjvp
 def _real_crossings_jvp(primals, tangents):
     """Follow simple crossings by implicit differentiation of ``H(t, p) = 0``.
 
@@ -196,13 +186,24 @@ def _real_crossings_jvp(primals, tangents):
     ``t``. This requires a nonzero slope and a locally unchanged root mask.
     """
     # Re-enter the solve so higher derivatives include the motion of the crossings.
-    coordinates, real, finite = real_crossings(*primals)
-    active = real & finite
-    radius = _safe_physical_line_radii(coordinates, active, *primals)
+    roots = physical_line_level_set_roots(*primals)
+    active = (roots.imag == 0) & jnp.isfinite(roots)
+    radius = _safe_physical_line_radii(roots.real, active, *primals)
     # For H(t, p) = 0 hold t fixed to get the partial derivative with respect to p.
     _, partial_level, slope = jax.jvp(
         lambda *p: _physical_line_level_and_slope(radius, *p), primals, tangents, has_aux=True
     )
     motion = -jnp.where(active, partial_level, 0.0) / jnp.where(active, slope, 1.0)
-    mask_tangent = jnp.zeros_like(real, dtype=jax.dtypes.float0)
-    return (coordinates, real, finite), (motion, mask_tangent, mask_tangent)
+    return roots, motion.astype(roots.dtype)
+
+
+def real_crossings(offset, direction, w_center, rho, lens):
+    """Return signed line coordinates and separate masks for real and finite roots.
+
+    Non-real roots have placeholder coordinate zero. Callers combine the
+    masks before pairing the crossings.
+    """
+    # Form the boolean masks outside the custom JVP so JAX handles their tangents.
+    roots = physical_line_level_set_roots(offset, direction, w_center, rho, lens)
+    real = roots.imag == 0
+    return jnp.where(real, roots.real, 0.0), real, jnp.isfinite(roots)

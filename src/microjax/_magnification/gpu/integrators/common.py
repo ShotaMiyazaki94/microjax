@@ -1,6 +1,6 @@
 """Share precision choices and diagnostics across GPU flux integrators."""
 
-from typing import NamedTuple
+from typing import NamedTuple, Union
 
 import jax.numpy as jnp
 
@@ -32,7 +32,7 @@ def integration_dtypes(w_center: complex) -> tuple[jnp.dtype, jnp.dtype]:
 
 def unwrap_boundary_result(
     result: BoundaryMagnificationResult, return_info: bool, fatal_statuses: int
-) -> Array | BoundaryMagnificationResult:
+) -> Union[Array, BoundaryMagnificationResult]:
     """Return full diagnostics or the magnification with fatal failures set to NaN."""
 
     if return_info:

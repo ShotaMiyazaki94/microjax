@@ -49,6 +49,13 @@ class RadialTopology(NamedTuple):
     n_intervals_raw: Array
 
 
+def combine_status(status: Array) -> Array:
+    """Keep each diagnostic bit set by any entry along the first axis."""
+
+    # JAX 0.4.30 does not provide jnp.bitwise_or.reduce.
+    return jax.lax.reduce(status, jnp.zeros((), status.dtype), jax.lax.bitwise_or, (0,))
+
+
 def _match_limb_root_indices(previous_roots, previous_mask, roots, mask):
     """Permute one set of roots to continue the previous limb sample.
 

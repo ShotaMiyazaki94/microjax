@@ -23,7 +23,7 @@ from .rules import (
     GL47_W,
     GL47_X,
 )
-from ..geometry.topology import RADIAL_OK, RADIAL_TOLERANCE
+from ..geometry.topology import RADIAL_OK, RADIAL_TOLERANCE, combine_status
 
 Array = jnp.ndarray
 # Each entry is the total child count over the original topology cell. The
@@ -90,7 +90,7 @@ def _quadrature_rule(
     combined_weight = jnp.asarray(weights, dtype=dtype) * jacobian
     value = jnp.sum(combined_weight * evaluated.value)
     error = jnp.sum(jnp.abs(combined_weight) * evaluated.error)
-    status = jnp.bitwise_or.reduce(evaluated.status)
+    status = combine_status(evaluated.status)
     return RadialIntegral(value, error, error, status)
 
 
@@ -120,7 +120,7 @@ def _integrate_cell(
     error = propagated_error + embedded_error
     finite = jnp.isfinite(kronrod_value) & jnp.isfinite(error)
     status = jnp.bitwise_or(
-        jnp.bitwise_or.reduce(evaluated.status),
+        combine_status(evaluated.status),
         jnp.where(finite, jnp.int32(RADIAL_OK), jnp.int32(RADIAL_TOLERANCE)),
     )
     return RadialIntegral(kronrod_value, error, propagated_error, status)
@@ -197,7 +197,7 @@ def _refine_cell_uniform(
     value = jnp.sum(children.value)
     propagated_error = jnp.sum(children.propagated_error)
     error = jnp.sum(children.error)
-    status = jnp.bitwise_or.reduce(children.status)
+    status = combine_status(children.status)
     return RadialIntegral(value, error, propagated_error, status)
 
 
@@ -349,7 +349,7 @@ def fixed_radial_integral(
     propagated_error = jnp.sum(jnp.where(active, cells.propagated_error, 0.0))
     status = jnp.bitwise_or(
         jnp.asarray(initial_status, dtype=jnp.int32),
-        jnp.bitwise_or.reduce(jnp.where(active, cells.status, 0)),
+        combine_status(jnp.where(active, cells.status, 0)),
     )
     tolerance = absolute_tolerance + relative_tolerance * jnp.abs(value)
     status = jnp.bitwise_or(
@@ -520,7 +520,7 @@ def adaptive_radial_integral(
         error = jnp.sum(jnp.where(active, current.error, 0.0))
         status = jnp.bitwise_or(
             jnp.asarray(initial_status, dtype=jnp.int32),
-            jnp.bitwise_or.reduce(jnp.where(active, current.status, 0)),
+            combine_status(jnp.where(active, current.status, 0)),
         )
         tolerance = absolute_tolerance + relative_tolerance * jnp.abs(value)
         global_failure = (status == RADIAL_OK) & jnp.isfinite(error) & (error > tolerance)
@@ -539,7 +539,7 @@ def adaptive_radial_integral(
     propagated_error = jnp.sum(jnp.where(active, refined.propagated_error, 0.0))
     status = jnp.bitwise_or(
         jnp.asarray(initial_status, dtype=jnp.int32),
-        jnp.bitwise_or.reduce(jnp.where(active, refined.status, 0)),
+        combine_status(jnp.where(active, refined.status, 0)),
     )
     status = jnp.bitwise_or(
         status,
