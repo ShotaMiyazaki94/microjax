@@ -5,13 +5,17 @@ Install ``microjaxx`` and use ``import microjax`` in Python. Version 0.2.0
 requires Python 3.9 or later and JAX 0.4.30 or later. The CPU integrator
 is the default. The examples also use Matplotlib.
 
-Until 0.2.0 is available on `PyPI <https://pypi.org/project/microjaxx/>`_,
-:ref:`install from source <installing-from-source>`. To install the
-release, run
+To install from `PyPI <https://pypi.org/project/microjaxx/>`_, run
 
 .. code-block:: sh
 
    python -m pip install microjaxx==0.2.0 matplotlib
+
+To install the same version directly from the Git tag, run
+
+.. code-block:: sh
+
+   python -m pip install git+https://github.com/ShotaMiyazaki94/microjax.git@v0.2.0 matplotlib
 
 For GPU calculations, follow the
 `JAX installation guide <https://docs.jax.dev/en/latest/installation.html>`_
@@ -42,7 +46,7 @@ checkout.
 
 .. code-block:: sh
 
-   git clone --branch develop https://github.com/ShotaMiyazaki94/microjax.git
+   git clone --branch v0.2.0 https://github.com/ShotaMiyazaki94/microjax.git
    cd microjax
    python -m pip install -e . matplotlib
 

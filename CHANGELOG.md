@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — 0.2.0
+## 0.2.0 — 2026-12-15
 
 The default CPU integrator computes binary- and triple-lens light curves
 and their forward derivatives for uniform and linearly limb-darkened
@@ -103,4 +103,4 @@ used in the methods paper, use the `v0.1.1` Git tag or `microjaxx==0.1.1`.
 
 - Archived implementation associated with Miyazaki & Kawahara (2025), ApJ,
   994, 144.
-- Software archive: <https://doi.org/10.5281/zenodo.17247892>.
+- Software archive for v0.1.1: <https://doi.org/10.5281/zenodo.17247893>.

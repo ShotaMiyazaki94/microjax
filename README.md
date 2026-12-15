@@ -20,12 +20,16 @@ check [derivative accuracy](https://shotamiyazaki94.github.io/microjax/working_w
 ## Installation
 
 Version 0.2.0 requires Python 3.9 or later and JAX 0.4.30 or later.
-Until 0.2.0 is available on [PyPI](https://pypi.org/project/microjaxx/),
-[install from source](https://shotamiyazaki94.github.io/microjax/getting_started.html#installing-from-source).
-To install the release, run
+To install from [PyPI](https://pypi.org/project/microjaxx/), run
 
 ```sh
 python -m pip install microjaxx==0.2.0
+```
+
+To install the same version directly from the Git tag, run
+
+```sh
+python -m pip install git+https://github.com/ShotaMiyazaki94/microjax.git@v0.2.0
 ```
 
 **Upgrading from 0.1.1.** The
