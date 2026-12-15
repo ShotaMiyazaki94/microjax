@@ -5,11 +5,13 @@ Install ``microjaxx`` and use ``import microjax`` in Python. Version 0.2.0
 requires Python 3.9 or later and JAX 0.4.30 or later. The CPU integrator
 is the default. The examples also use Matplotlib.
 
-To install from `PyPI <https://pypi.org/project/microjaxx/>`_, run
+To install the wheel from the
+`v0.2.0 release <https://github.com/ShotaMiyazaki94/microjax/releases/tag/v0.2.0>`_,
+run
 
 .. code-block:: sh
 
-   python -m pip install microjaxx==0.2.0 matplotlib
+   python -m pip install https://github.com/ShotaMiyazaki94/microjax/releases/download/v0.2.0/microjaxx-0.2.0-py3-none-any.whl matplotlib
 
 To install the same version directly from the Git tag, run
 
