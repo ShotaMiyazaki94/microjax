@@ -4,6 +4,8 @@ Run [lightcurve.py](lightcurve.py) from the repository root after
 `python -m pip install -e . matplotlib`. The script computes magnification
 and its Jacobian together using `jax.jacfwd`, with `u1=0.5` fixed.
 Change `params` and `times` in `main()` to try another event.
+The top panel evaluates the model at 5,001 times to resolve the peaks.
+The derivative panels, CSV and Jacobian use the original observation times.
 
 ## Binary lens
 

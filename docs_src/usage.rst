@@ -25,7 +25,7 @@ Enable double precision before creating JAX arrays.
    import jax.numpy as jnp
    import microjax as mj
 
-   times = jnp.linspace(-5.0, 10.0, 500)
+   times = jnp.linspace(-5.0, 10.0, 5001)
    parameters = dict(
        t0=0.0, tE=10.0, u0=0.1, alpha=jnp.deg2rad(50.0),
        q=0.001, s=1.0, rho=0.005,
@@ -33,9 +33,9 @@ Enable double precision before creating JAX arrays.
    A = mj.binary_lightcurve(parameters, times, u1=0.5)
    print(f"{A.max():.2f}")  # 10.48
 
-:func:`~microjax.binary_lightcurve` returns :math:`A(t)` at the 500
-input times. The linear limb-darkening coefficient ``u1`` is a separate
-argument.
+:func:`~microjax.binary_lightcurve` returns :math:`A(t)` at each input
+time. We use 5,001 points to resolve the peaks in the figure. The
+linear limb-darkening coefficient ``u1`` is a separate argument.
 
 The mass ratio is :math:`q=m_2/m_1`. The projected separation ``s``,
 impact parameter ``u0`` and source radius ``rho`` are in units of the
@@ -90,21 +90,37 @@ source position ``geom.source[i]``.
 Effect of the source radius
 ---------------------------
 
-Increasing :math:`\rho` from 0.005 to 0.01 smooths the sharp rise
-after the dip. With the other parameters fixed, the maximum sampled
-magnification decreases from 10.48 to 10.28.
+We compare two source radii on a finer grid around the dip and
+the following peak. The time step is 0.001 day.
 
 .. code-block:: python
 
-   larger = dict(parameters, rho=0.01)
-   A_larger = mj.binary_lightcurve(larger, times, u1=0.5)
+   t_peak = jnp.linspace(-1.4, -0.2, 1201)
+   larger = dict(parameters, rho=0.010)
+   A_small = mj.binary_lightcurve(parameters, t_peak, u1=0.5)
+   A_large = mj.binary_lightcurve(larger, t_peak, u1=0.5)
 
-   fig, ax = plt.subplots(figsize=(7, 3.5), layout="constrained")
-   ax.plot(times, A, label="ρ = 0.005")
-   ax.plot(times, A_larger, label="ρ = 0.010")
-   ax.set(xlim=(-1.5, 0.5), xlabel="Time (days)", ylabel="Magnification")
-   ax.legend()
+   fig, (ax, diff) = plt.subplots(
+       2, 1, figsize=(7, 4.2), sharex=True, height_ratios=[2, 1],
+       layout="constrained",
+   )
+   ax.plot(t_peak, A_small, color="#942942", label=r"$\rho=0.005$")
+   ax.plot(t_peak, A_large, "--", color="#087e98", label=r"$\rho=0.010$")
+   ax.set_ylabel("Magnification")
+   ax.legend(frameon=False)
+   diff.axhline(0, color="0.7", lw=0.8)
+   diff.plot(t_peak, A_large - A_small, color="#24374a")
+   diff.set(xlim=(-1.4, -0.2), xlabel="Time (days)", ylabel=r"$\Delta A$")
    plt.show()
+
+.. figure:: _static/binary_source_radius.png
+   :alt: The larger source gives a shallower dip and a lower peak. The magnification difference changes sign during the rise.
+   :width: 100%
+
+   Increasing :math:`\rho` from 0.005 (solid) to 0.010 (dashed)
+   makes the dip shallower and reduces the peak magnification from
+   10.48 to 10.29. The lower panel shows
+   :math:`\Delta A=A(t;0.010)-A(t;0.005)`.
 
 .. _parameter-derivatives:
 
@@ -113,27 +129,36 @@ Parameter derivatives
 
 The adaptive CPU integrator requires forward-mode differentiation.
 By default, ``jax.jacfwd`` differentiates the first argument. Here it
-computes the derivatives of :math:`A(t)` with respect to the seven
-entries in ``parameters`` at :math:`\rho=0.005`, holding ``times`` and
-``u1`` fixed.
+computes the derivatives with respect to the seven entries in
+``parameters`` at :math:`\rho=0.005`, holding the 500 observation
+times and ``u1`` fixed.
 
 .. code-block:: python
 
-   jacobian = jax.jacfwd(mj.binary_lightcurve)(parameters, times, u1=0.5)
+   obs_times = jnp.linspace(-5.0, 10.0, 500)
+   jacobian = jax.jacfwd(mj.binary_lightcurve)(parameters, obs_times, u1=0.5)
    dA_drho = jacobian["rho"]  # shape (500,)
 
 For a dictionary input, ``jacobian["rho"][i]`` gives
-:math:`\partial A(t_i)/\partial\rho`. For a :ref:`parameter vector
-<lightcurve-vectors>`, the Jacobian has shape ``(500, 7)``, with one
-row per epoch and columns in the order ``t0, tE, u0, q, s, alpha, rho``.
-Use floating-point values for all parameters.
+:math:`\partial A(t_i)/\partial\rho`. Use floating-point values for all
+parameters. The :ref:`parameter vector <lightcurve-vectors>` and
+the columns of the Jacobian follow ``parameter_names``.
+
+.. code-block:: python
+
+   names = mj.binary_lightcurve.parameter_names
+   p = jnp.array([parameters[name] for name in names])
+   J = jnp.column_stack([jacobian[name] for name in names])  # (500, 7)
+
+.. include:: _includes/jacobian_plot.inc
 
 .. figure:: ../example/cpu/lightcurve.png
    :alt: Binary light curve with the lens geometry and seven partial derivatives. The derivative with respect to source radius changes sign on the rise to the peak.
    :width: 100%
 
-   The lower panels show the derivatives in parameter vector order.
-   In the inset, blue circles mark the source disk at successive epochs,
+   The top panel shows the light curve on the 5,001-point grid.
+   The lower panels show the seven columns of ``J`` at the 500
+   observation times. In the inset, blue circles mark the source disk,
    red curves show the caustics, green curves show the critical curves
    and crosses mark the lenses.
 
@@ -158,7 +183,7 @@ and returns the second unchanged.
        return A, A
 
    value_and_jacobian = jax.jit(jax.jacfwd(with_value, has_aux=True))
-   jacobian, A = value_and_jacobian(parameters, times)
+   jacobian, A_obs = value_and_jacobian(parameters, obs_times)
 
 To reproduce the figure, run the :download:`CPU script
 <../example/cpu/lightcurve.py>` from a :ref:`local checkout
@@ -168,8 +193,9 @@ To reproduce the figure, run the :download:`CPU script
 
    python example/cpu/lightcurve.py
 
-The script saves ``lightcurve.png``, ``lightcurve.csv`` (time and
-magnification) and ``jacobian_forward.npy`` in ``results/cpu/example/``.
+The script saves ``lightcurve.png``, ``lightcurve.csv`` and
+``jacobian_forward.npy`` in ``results/cpu/example/``. The CSV and
+Jacobian each have one row per observation.
 The :ref:`GPU example <gpu-jacobian-examples>` uses the same event.
 See :ref:`numerical-accuracy` for checks near caustics.
 
@@ -196,7 +222,8 @@ Parallax, lens orbital motion and xallarap
 For a second binary event with :math:`t_E=100` days, we add
 annual parallax, Keplerian lens orbital motion (LOM) and source
 orbital motion (xallarap) in this order. The reference epoch for
-all three effects is :math:`t_{\rm ref}=t_0` (HJD 2458400).
+all three effects is :math:`t_{\rm ref}=t_0` (HJD 2458400). We use a
+time step of 0.02 day to resolve the first and third peaks.
 
 The right panel uses fixed sky coordinates. The positive :math:`x`
 axis points from lens 1 to lens 2 at :math:`t_{\rm ref}`. The Parallax
@@ -206,12 +233,12 @@ angle of the binary, so the caustic varies with time.
 
 .. figure:: _static/binary_motion.png
    :width: 100%
-   :alt: Four light curves (left) and three source trajectories (right). The markers indicate the peaks of the red curve and the source positions at days −36.8, +0.8 and +30.6. The caustic is shown at each epoch.
+   :alt: Four light curves (left) and three source trajectories (right). The markers indicate the peaks of the red curve and the source positions at days −36.90, +0.78 and +30.52. The caustic is shown at each epoch.
 
    The circle, square and triangle mark the peaks of the red light
    curve and the corresponding positions on the red trajectory
    (Parallax + xallarap). The dashed, solid and dotted caustics are
-   for days −36.8, +0.8 and +30.6 relative to :math:`t_{\rm ref}`,
+   for days −36.90, +0.78 and +30.52 relative to :math:`t_{\rm ref}`,
    respectively.
 
 Each peak corresponds to a cusp approach. The orange and red curves
@@ -258,46 +285,37 @@ Caustics at the three peaks
 
 In ``curve.geometry()``, ``times`` specifies the full source trajectory.
 The argument ``epoch`` selects the lens positions and caustic at one
-time. Here we use the three peak times of ``A_full``.
+time. We locate the local maxima of the full model on the time
+grid. Each index in ``peaks`` selects both the source position and the
+epoch of the caustic.
 
-.. code-block:: python
+.. literalinclude:: ../example/cpu/binary_motion.py
+   :language: python
+   :prepend: import numpy as np
+   :start-at: days = np.asarray
+   :end-before: fig, (ax, plane) = plt.subplots
+   :dedent: 4
 
-   import matplotlib.pyplot as plt
+.. raw:: html
 
-   geometry = mj.binary_lightcurve.geometry
-   static = geometry(base, times).source
-   parallax = geometry(sky, times, observer=observer).source
+   <details><summary>Plotting code for the four light curves and the caustics at the three peaks</summary>
 
-   peak_times = tref + jnp.array([-36.8, 0.8, 30.6])
-   snapshots = [
-       curve.geometry(full, times, observer=observer, tref=tref, epoch=t)
-       for t in peak_times
-   ]
-   with_xallarap = snapshots[0].source
+.. literalinclude:: ../example/cpu/binary_motion.py
+   :language: python
+   :prepend: import matplotlib.pyplot as plt
+   :start-at: STATIC =
+   :end-before: def main()
 
-   fig, (ax, plane) = plt.subplots(
-       1, 2, figsize=(8.6, 4.5), width_ratios=[1.27, 1], layout="constrained"
-   )
-   days = times - tref
-   ax.plot(days, A_static, "--", color="#515b67", label="Static")
-   ax.plot(days, A_parallax, "-.", color="#087e98", label="Parallax")
-   ax.plot(days, A_lom, ":", color="#b87329", label="Parallax + LOM")
-   ax.plot(days, A_full, color="#942942", label="Parallax + LOM + xallarap")
-   ax.set(xlabel="Days from the reference epoch", ylabel="Magnification")
+.. literalinclude:: ../example/cpu/binary_motion.py
+   :language: python
+   :start-at: fig, (ax, plane) = plt.subplots
+   :end-before: output = Path
+   :dedent: 4
+   :append: plt.show()
 
-   plane.plot(static.real, static.imag, "--", color="#515b67", label="Static")
-   plane.plot(parallax.real, parallax.imag, "-.", color="#087e98",
-              label="Parallax")
-   plane.plot(with_xallarap.real, with_xallarap.imag, color="#942942",
-              label="Parallax + xallarap")
-   for snapshot, style in zip(snapshots, ("--", "-", ":")):
-       c = snapshot.caustics
-       plane.plot(c.real.T, c.imag.T, style, color="#24374a")
-   plane.set(aspect="equal", xlabel="x", ylabel="y")
-   for panel in (ax, plane):
-       panel.legend(loc="lower center", bbox_to_anchor=(0.5, 1),
-                    ncol=2, frameon=False, columnspacing=1)
-   plt.show()
+.. raw:: html
+
+   </details>
 
 See :ref:`fitting-motion-parameters` to vary the parallax and source
 orbit in a fit.

@@ -19,8 +19,8 @@ from microjax import binary_lightcurve, triple_lightcurve
 PARAMETER_LABELS = (r"t_0", r"t_E", r"u_0", "q", "s", r"\alpha", r"\rho", r"q_3", r"s_3", r"\psi")
 
 
-def save_plot(output, times, values, jacobian, params, *, u1=0.5):
-    """Match the corresponding GPU example's panels and lens/trajectory inset."""
+def save_plot(output, curve_times, curve_values, times, jacobian, params, *, u1=0.5):
+    """Plot the model on a fine grid and the Jacobian at the observation times."""
     rho = params[6]
     triple = params.size == 10
     model = triple_lightcurve if triple else binary_lightcurve
@@ -32,7 +32,7 @@ def save_plot(output, times, values, jacobian, params, *, u1=0.5):
         sharex=True,
         gridspec_kw={"height_ratios": [8] + [1.2] * 10 if triple else [7] + [1] * 7},
     )
-    axes[0].plot(times, values, color="black")
+    axes[0].plot(curve_times, curve_values, color="black")
     axes[0].set_ylabel("Magnification")
     if triple:
         axes[0].set_title(rf"Linear limb darkening: $u_1={u1:g}$ (held fixed)")
@@ -88,9 +88,12 @@ def main():
             return values, values
 
         jacobian, values = jax.jit(jax.jacfwd(light_curve, argnums=0, has_aux=True))(params, times)
+        # Resolve the peaks in the figure without changing the observation times.
+        curve_times = jnp.linspace(times[0], times[-1], 5001)
+        curve_values = magnification(params, curve_times, u1=u1)
         times, values, jacobian, params = map(np.asarray, (times, values, jacobian, params))
 
-    if not (np.isfinite(values).all() and np.isfinite(jacobian).all()):
+    if not all(np.isfinite(x).all() for x in (values, jacobian, curve_values)):
         raise RuntimeError("The example produced non-finite values or derivatives.")
 
     output = Path(__file__).resolve().parents[2] / "results" / "cpu" / "example"
@@ -106,7 +109,7 @@ def main():
     )
 
     np.save(output / "jacobian_forward.npy", jacobian)
-    save_plot(output / "lightcurve.png", times, values, jacobian, params, u1=u1)
+    save_plot(output / "lightcurve.png", curve_times, curve_values, times, jacobian, params, u1=u1)
     print(f"Saved lightcurve.png, lightcurve.csv and jacobian_forward.npy to {output}")
 
 

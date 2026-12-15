@@ -58,8 +58,8 @@ corresponding ``outputs/`` directory.
 Compiling and timing a model
 ----------------------------
 
-The timing example uses the CPU algorithm and the 500 epochs in the
-:ref:`static binary example <setting-up-the-event>`. For the GPU,
+The timing example uses the CPU algorithm and the 5,001 model times
+in the :ref:`static binary example <setting-up-the-event>`. For the GPU,
 replace ``mj.binary_lightcurve`` with ``gpu_lightcurve`` in ``model``.
 The GPU algorithm requires a fixed limb-darkening coefficient
 at compilation.

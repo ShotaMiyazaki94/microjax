@@ -39,7 +39,7 @@ def plot_peaks(ax, plane, days, magnification, peaks, snapshots):
 
         # Label the caustic line style beside the matching source position.
         plane.plot([-0.94, -0.81], [w.imag, w.imag], style, color=color, lw=1.5)
-        plane.text(-0.40, w.imag, f"${days[i]:+.1f}$ d", color=color, ha="right", va="center")
+        plane.text(-0.40, w.imag, f"${days[i]:+.2f}$ d", color=color, ha="right", va="center")
 
     plane.set(
         aspect="equal",
@@ -58,7 +58,7 @@ def main():
     plt.switch_backend("Agg")
 
     tref = 8400.0  # HJD - 2450000
-    times = tref + jnp.linspace(-80.0, 80.0, 801)
+    times = tref + jnp.linspace(-80.0, 80.0, 8001)
     base = dict(t0=tref, tE=100.0, u0=0.28, q=0.3, s=1.2, alpha=1.6, rho=0.003)
     A_static = mj.binary_lightcurve(base, times, u1=0.5)
 
@@ -81,6 +81,14 @@ def main():
     A_full = curve(full, times, u1=0.5, observer=observer, tref=tref)
 
     days = np.asarray(times - tref)
+    static = mj.binary_lightcurve.geometry(base, times).source
+    parallax = mj.binary_lightcurve.geometry(sky, times, observer=observer).source
+
+    # Locate the three maxima of the full model on the time grid.
+    A = np.asarray(A_full)
+    peaks = np.flatnonzero((A[1:-1] > A[:-2]) & (A[1:-1] > A[2:])) + 1
+    snapshots = [curve.geometry(full, times, observer=observer, tref=tref, epoch=times[i]) for i in peaks]
+
     fig, (ax, plane) = plt.subplots(1, 2, figsize=(8.6, 4.5), width_ratios=[1.27, 1], layout="constrained")
     models = [
         ("Static", STATIC, "--", A_static),
@@ -88,21 +96,14 @@ def main():
         ("Parallax + LOM", "#b87329", ":", A_lom),
         ("Parallax + LOM + xallarap", XALLARAP, "-", A_full),
     ]
-    for label, color, style, A in models:
-        ax.plot(days, A, style, color=color, lw=1.8, label=label)
+    for label, color, style, magnification in models:
+        ax.plot(days, magnification, style, color=color, lw=1.8, label=label)
     ax.set(xlabel=r"Days from $t_{\rm ref}$", ylabel="Magnification", xlim=(-80, 80), xticks=[-80, -40, 0, 40, 80])
     ax.spines[["top", "right"]].set_visible(False)
 
     # In fixed sky axes, the two models with parallax but no xallarap share a track.
-    static = mj.binary_lightcurve.geometry(base, times).source
-    parallax = mj.binary_lightcurve.geometry(sky, times, observer=observer).source
     plane.plot(static.real, static.imag, "--", color=STATIC, lw=1.8, label="Static")
     plane.plot(parallax.real, parallax.imag, "-.", color=PARALLAX, lw=1.8, label="Parallax")
-
-    # The three local maxima of the full model on this observing grid.
-    A = np.asarray(A_full)
-    peaks = np.flatnonzero((A[1:-1] > A[:-2]) & (A[1:-1] > A[2:])) + 1
-    snapshots = [curve.geometry(full, times, observer=observer, tref=tref, epoch=times[i]) for i in peaks]
     plot_peaks(ax, plane, days, A, peaks, snapshots)
     for panel in (ax, plane):
         panel.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncol=2, frameon=False, columnspacing=1)
