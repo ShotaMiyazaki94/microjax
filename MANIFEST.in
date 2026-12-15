@@ -1,5 +1,7 @@
 include README.md
+include CHANGELOG.md
 include LICENSE
-recursive-include src/microjax/caustics LICENSE
-recursive-include src/microjax/fastlens LICENSE
+include LICENSES/caustics-MIT.txt
 recursive-include src/microjax/data *.txt
+include tools/cpu_triple_cases.json
+prune archive

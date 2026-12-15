@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 382" width="760" height="382"
+     role="img" aria-labelledby="title desc">
+  <title id="title">The two separations and the angle at lens 1</title>
+  <desc id="desc">The horizontal arrow of length s points from lens 1 to lens 2. The arrow of length s3 points from lens 1 to lens 3, rotated counterclockwise by psi. The source origin O is the centre of mass of lenses 1 and 2.</desc>
+  <defs>
+    <style>
+      text { fill:#283333; text-anchor:middle }
+      .math { font:italic 24px "Times New Roman", "Liberation Serif", serif }
+      .axis { stroke:#74817e; stroke-width:1.5; fill:none }
+      .blue { fill:#244f78 }
+      .num { font-style:normal }
+      .sub { font-size:16px; font-style:normal }
+    </style>
+    <marker id="grey" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0 1 8 4 0 7Z" fill="#74817e"/>
+    </marker>
+    <marker id="blue" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 1 7 3.5 0 6Z" fill="#244f78"/>
+    </marker>
+  </defs>
+  <rect width="760" height="382" fill="white"/>
+  <!-- Same axes and scale as the binary diagram. Lens 3 is at 0.6 + 0.6i. -->
+  <path class="axis" d="M26 274H728" marker-end="url(#grey)"/>
+  <path class="axis" d="M300 289V20" marker-end="url(#grey)"/>
+  <text class="math" x="744" y="281">x</text>
+  <text class="math" x="281" y="29">y</text>
+  <g stroke="#244f78" fill="none" marker-end="url(#blue)">
+    <path d="M180 274H648" stroke-width="2.6"/>
+    <path d="M180 274L531 40" stroke-width="2.6"/>
+    <path d="M260 274A80 80 0 0 0 246.564 229.624" stroke-width="1.8"/>
+  </g>
+  <text class="math blue" x="273" y="249">ψ</text>
+  <text class="math blue" x="372" y="103">s<tspan class="sub" dy="5">3</tspan><tspan dy="-5"> ≈ </tspan><tspan class="num">1.08</tspan></text>
+
+  <circle cx="180" cy="274" r="12.5" fill="#283333"/>
+  <circle cx="660" cy="274" r="7.2" fill="#283333"/>
+  <circle cx="540" cy="34" r="6" fill="#283333"/>
+  <circle cx="300" cy="274" r="5.5" stroke="#283333" stroke-width="2" fill="white"/>
+  <text class="math" x="180" y="313">z<tspan class="sub" dy="5">1</tspan></text>
+  <text class="math" x="660" y="313">z<tspan class="sub" dy="5">2</tspan></text>
+  <text class="math" x="570" y="41">z<tspan class="sub" dy="5">3</tspan></text>
+  <text class="math" x="300" y="313">O</text>
+  <path class="axis" d="M180 328V360M660 328V360M180 350H368M472 350H660"/>
+  <path d="M180 350l12 -4v8ZM660 350l-12 -4v8Z" fill="#74817e"/>
+  <text class="math blue" x="420" y="358">s = <tspan class="num">1.2</tspan></text>
+</svg>

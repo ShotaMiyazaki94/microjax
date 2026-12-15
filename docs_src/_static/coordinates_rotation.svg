@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="287" viewBox="0 0 760 287"
+     role="img" aria-labelledby="title desc">
+  <title id="title">One instant in the reference and lens frames</title>
+  <desc id="desc">The source direction and the lens axis both make angles of 30 degrees with the original x axis. Rotate the whole scene clockwise about O through 30 degrees to put the two lenses on the horizontal axis. In this frame the original direction of motion is parallel to the lens axis.</desc>
+  <defs>
+    <style>
+      text { font:18px Arial, sans-serif; text-anchor:middle; fill:#283333 }
+      .heading { font-weight:600; font-size:20px }
+      .math { font:italic 22px "Times New Roman", "Liberation Serif", serif }
+      .blue { fill:#244f78 }
+      .red { fill:#892e48 }
+      .guide { fill:none; stroke:#8b9794; stroke-width:1.5; stroke-dasharray:5 4 }
+      .angle { fill:none; stroke-width:1.8 }
+      .num { font-style:normal }
+      .sub { font-size:16px; font-style:normal }
+    </style>
+    <g id="scene">
+      <path stroke="#244f78" stroke-width="2" d="M-89 0H214"/>
+      <path fill="#244f78" d="M225 0l-14 -5v10Z"/>
+      <circle cx="-60" r="10" fill="#283333"/>
+      <circle cx="180" r="6" fill="#283333"/>
+      <circle r="4.5" stroke="#283333" fill="white" stroke-width="1.8"/>
+      <path d="M-83 -80H184" stroke="#892e48" stroke-width="2.6"/>
+      <path d="M197 -80l-16 -6v12Z" class="red"/>
+      <circle cx="80" cy="-80" r="8.5" stroke="#892e48" stroke-width="2.2" fill="#f4e3de"/>
+      <circle cx="80" cy="-80" r="2.6" class="red"/>
+    </g>
+  </defs>
+  <rect width="760" height="287" fill="white"/>
+  <path d="M380 9V278" stroke="#d5dcd9"/>
+  <text class="heading" x="190" y="29">Reference frame</text>
+  <text class="heading" x="570" y="29">Lens frame</text>
+  <!-- The same positions at tau = beta = 0.4 and theta_L = alpha = 30 degrees. -->
+  <g transform="translate(140 228)">
+    <path class="guide" d="M-112 0H210M-111.88 -27.78H-11"/>
+    <use href="#scene" transform="rotate(-30)"/>
+    <path class="angle" stroke="#892e48" d="M-59.88 -27.78A52 52 0 0 0 -66.85 -53.78"/>
+    <text class="math red" x="-16" y="-45">α = <tspan class="num">30°</tspan></text>
+    <text class="math red" x="5" y="-133">w<tspan class="sub" dy="5">ref</tspan></text>
+    <path class="angle" stroke="#244f78" d="M74 0A74 74 0 0 0 64.086 -37"/>
+    <text class="math blue" x="129" y="-19">θ<tspan dy="5" font-size="16">L</tspan><tspan dy="-5"> = <tspan class="num">30°</tspan></tspan></text>
+    <text class="math" x="0" y="29">O</text>
+    <text x="163" y="27" fill="#667875">Original axis</text>
+  </g>
+  <g transform="translate(510 228)">
+    <use href="#scene"/>
+    <text class="math red" x="80" y="-101">w</text>
+    <text class="math" x="0" y="29">O</text>
+    <text class="math red" x="68" y="-32">α − θ<tspan dy="5" font-size="16">L</tspan><tspan dy="-5"> = <tspan class="num">0°</tspan></tspan></text>
+    <text class="blue" x="146" y="28">Lens axis</text>
+  </g>
+</svg>

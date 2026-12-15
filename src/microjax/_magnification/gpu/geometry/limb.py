@@ -1,0 +1,172 @@
+"""Solve the lens equation at equally spaced points on a circular source limb.
+
+Each angle is solved independently. The resulting image positions and
+validity masks are the input to branch tracking and radial integration.
+"""
+
+from typing import Tuple
+
+import jax.numpy as jnp
+
+from microjax.point_source import _images_point_source, _midpoint_parameters, lens_eq
+from microjax.poly_solver import poly_roots
+
+from ...coefficients import binary_quintic_coefficients
+
+Array = jnp.ndarray
+_TRIPLE_POLISH_STEPS = 2
+
+
+def _polish_binary_limb_images(
+    image: Array,
+    mask: Array,
+    w_limb_shift: Array,
+    a: Array,
+    e1: Array,
+) -> Tuple[Array, Array]:
+    """Recover missing binary images near the lens-equation residual cutoff.
+
+    If any limb sample has fewer than three physical images, use the results
+    of two Newton steps in the midpoint frame. Only roots with an initial
+    residual below ``1e-4`` may move, and each step must reduce the residual.
+    Recheck the ``1e-6`` cutoff so that a faint planetary image can remain
+    on the same branch across adjacent samples.
+    """
+
+    needs_repair = jnp.any(jnp.sum(mask, axis=0) < 3)
+    residual = lens_eq(image, nlenses=2, a=a, e1=e1) - w_limb_shift[None, :]
+    eligible = jnp.abs(residual) < jnp.asarray(1.0e-4, dtype=image.real.dtype)
+    determinant_floor = jnp.sqrt(jnp.finfo(image.real.dtype).eps)
+    polished = image
+    for _ in range(2):
+        residual = lens_eq(polished, nlenses=2, a=a, e1=e1) - w_limb_shift[None, :]
+        shear = (
+            e1 / (jnp.conjugate(polished) - a) ** 2
+            + (1.0 - e1) / (jnp.conjugate(polished) + a) ** 2
+        )
+        shear_abs = jnp.abs(shear)
+        determinant = (1.0 - shear_abs) * (1.0 + shear_abs)
+        step = (-residual + shear * jnp.conjugate(residual)) / jnp.where(
+            jnp.abs(determinant) > determinant_floor,
+            determinant,
+            1.0,
+        )
+        candidate = polished + jnp.where(
+            eligible & (jnp.abs(determinant) > determinant_floor),
+            step,
+            0.0 + 0.0j,
+        )
+        candidate_residual = (
+            lens_eq(candidate, nlenses=2, a=a, e1=e1) - w_limb_shift[None, :]
+        )
+        improves = (
+            jnp.isfinite(candidate.real)
+            & jnp.isfinite(candidate.imag)
+            & (jnp.abs(candidate_residual) < jnp.abs(residual))
+        )
+        polished = jnp.where(improves, candidate, polished)
+
+    final_residual = jnp.abs(
+        lens_eq(polished, nlenses=2, a=a, e1=e1) - w_limb_shift[None, :]
+    )
+    polished_mask = jnp.isfinite(final_residual) & (final_residual < 1.0e-6)
+    return (
+        jnp.where(needs_repair, polished, image),
+        jnp.where(needs_repair, polished_mask, mask),
+    )
+
+
+def _polish_triple_limb_images(
+    image: Array,
+    mask: Array,
+    w_limb_shift: Array,
+    a: Array,
+    e1: Array,
+    e2: Array,
+    r3_complex: Array,
+) -> Tuple[Array, Array]:
+    """Refine the physical triple-lens images in the midpoint frame.
+
+    Apply two Newton steps with the lens Jacobian and recheck the residual
+    mask. Refining the other degree-ten roots could send several of them
+    to the same physical image and corrupt the limb trace.
+    """
+
+    lens_params = {"a": a, "e1": e1, "e2": e2, "r3_complex": r3_complex}
+    lens_positions = jnp.asarray([a, -a, r3_complex])
+    lens_masses = jnp.asarray([e1, e2, 1.0 - e1 - e2])
+    determinant_floor = jnp.sqrt(jnp.finfo(image.real.dtype).eps)
+    polished = image
+
+    for _ in range(_TRIPLE_POLISH_STEPS):
+        residual = lens_eq(polished, nlenses=3, **lens_params) - w_limb_shift[None, :]
+        shear = jnp.sum(
+            lens_masses[:, None, None]
+            / (
+                jnp.conjugate(polished)[None, :, :]
+                - jnp.conjugate(lens_positions)[:, None, None]
+            )
+            ** 2,
+            axis=0,
+        )
+        shear_abs = jnp.abs(shear)
+        determinant = (1.0 - shear_abs) * (1.0 + shear_abs)
+        nonsingular = jnp.abs(determinant) > determinant_floor
+        step = (-residual + shear * jnp.conjugate(residual)) / jnp.where(
+            nonsingular, determinant, 1.0
+        )
+        candidate = polished + jnp.where(mask & nonsingular, step, 0.0 + 0.0j)
+        candidate_residual = (
+            lens_eq(candidate, nlenses=3, **lens_params) - w_limb_shift[None, :]
+        )
+        improves = (
+            jnp.isfinite(candidate.real)
+            & jnp.isfinite(candidate.imag)
+            & (jnp.abs(candidate_residual) < jnp.abs(residual))
+        )
+        polished = jnp.where(improves, candidate, polished)
+
+    final_residual = jnp.abs(
+        lens_eq(polished, nlenses=3, **lens_params) - w_limb_shift[None, :]
+    )
+    polished_mask = mask & jnp.isfinite(final_residual) & (final_residual < 1.0e-6)
+    return polished, polished_mask
+
+
+def calc_source_limb(
+    w_center: complex,
+    rho: float,
+    Nlimb: int = 100,
+    nlenses: int = 2,
+    **_params,
+) -> Tuple[Array, Array]:
+    """Return image positions and a physical-image mask along a circular limb.
+
+    ``w_center`` and the returned images use the centre of mass of the first
+    two lenses as the origin. Both arrays have shape ``(n_roots, Nlimb)``,
+    with five root slots for a binary lens or ten for a triple. The angles
+    include both zero and ``2π``. Root order can change between samples.
+    """
+    w_limb = w_center + jnp.asarray(
+        rho * jnp.exp(1.0j * jnp.linspace(0.0, 2 * jnp.pi, Nlimb)),
+        dtype=jnp.asarray(w_center).dtype,
+    )
+    geometry, midpoint = _midpoint_parameters(nlenses, _params)
+    w_limb_shift = w_limb - geometry.shifted
+    if nlenses == 2:
+        # Construct the binary quintic at its physical low-q scale while
+        # retaining one independent batched solve per limb point.  This is the
+        # GPU path: unlike the CPU continuation tracer, it exposes the
+        # complete limb dimension to XLA/GPU parallelism.
+        quintic = binary_quintic_coefficients(w_limb, s=_params["s"], q=_params["q"])
+        image_com = jnp.moveaxis(poly_roots(quintic.coefficients), -1, 0)
+        image_com = image_com + quintic.image_shift
+        image = image_com - geometry.shifted
+        residual = jnp.abs(lens_eq(image, nlenses=2, **midpoint) - w_limb_shift[None, :])
+        mask = jnp.isfinite(residual) & (residual < 1.0e-6)
+        image, mask = _polish_binary_limb_images(image, mask, w_limb_shift, **midpoint)
+    else:
+        image, mask = _images_point_source(w_limb_shift, nlenses=3, **midpoint)
+        image, mask = _polish_triple_limb_images(image, mask, w_limb_shift, **midpoint)
+    image_limb = image + geometry.shifted
+    return image_limb, mask

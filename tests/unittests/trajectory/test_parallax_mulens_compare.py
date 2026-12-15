@@ -1,3 +1,5 @@
+"""Compare annual parallax trajectories with MulensModel in the source-track frame."""
+
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -16,6 +18,7 @@ from microjax.trajectory.parallax import (
 
 
 def microjax_kepler_trajectory(t, u0, t0, tE, piEN, piEE, RA, Dec):
+    """Compute ``(tau, beta)`` using the Kepler approximation to Earth's orbit."""
     tperi, tvernal = peri_vernal(t0)
     parallax_params = set_parallax(t0, tperi, tvernal, RA, Dec)
     dtn, dum = compute_parallax(t, piEN, piEE, parallax_params)
@@ -25,6 +28,7 @@ def microjax_kepler_trajectory(t, u0, t0, tE, piEN, piEE, RA, Dec):
 
 
 def microjax_ephem_trajectory(t, u0, t0, tE, piEN, piEE, RA, Dec):
+    """Compute ``(tau, beta)`` using the Earth ephemeris and a heliocentric time correction."""
     eph = load_builtin_earth_ephemeris()
     proj = EarthOrbitalParallaxProjector(eph, RA, Dec, t0 + 2_450_000.0, use_HJD=True)
     dtn, dum = compute_parallax_ephem(t, piEN, piEE, proj)
@@ -41,7 +45,7 @@ def microjax_ephem_trajectory(t, u0, t0, tE, piEN, piEE, RA, Dec):
         ("17:45:40 -29:00:28", 0.30, 20.0, 7500.0, -0.8, 0.6),
     ],
 )
-def test_pspl_parallax_matches_mulens(coords, u0, tE, t0, piEN, piEE):
+def test_parallax_trajectory_matches_mulens(coords, u0, tE, t0, piEN, piEE):
     import MulensModel as mm
     from astropy.coordinates import SkyCoord
     import astropy.units as u

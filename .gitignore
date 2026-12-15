@@ -2,12 +2,42 @@ build/
 dist/
 dust/
 results/
+dev/
+.codex
 *.ipynb_checkpoints/
 *.egg-info/
 __pycache__
+.cache/
+.ruff_cache/
+example/cpu/cpu-icrs-benchmark/
+benchmark/
+benchmark_cpu
+benchmark_gpu/
 .pytest_cache/
+/docs/
+docs_src/_build/
 .DS_Store
 src/microjax/_legacy/
 tests/integrate
 .vscode/
 .venv/
+_manuscripts
+_archive/
+tmp/
+
+# Local credentials and agent state.
+.env
+.env.*
+!.env.example
+.aws/
+.agents/
+
+# CPU example outputs are generated locally, not publication inputs.
+/example/cpu/*/outputs/
+
+# Local research logs, retired code snapshots, and measurement archives.
+/docs_src/internal/
+/archive/
+
+# GPU runtime outputs stay local; documented previews live beside the READMEs.
+/example/gpu/*/outputs/

@@ -1,191 +1,276 @@
-Usage Guide
+.. _a-binary-light-curve:
+
+Binary lens
 ===========
 
-This chapter walks through the most common workflows in microJAX and explains
-what each knob does.  The goal is to provide copy-and-pasteable snippets along
-with the context required to adapt them to your own microlensing problem.
+We calculate the light curve and :ref:`parameter derivatives
+<parameter-derivatives>` for a static binary with :math:`q=10^{-3}`
+and :math:`s=1`. A :ref:`second example <binary-motion-example>`
+includes annual parallax and orbital motion of the lens and source.
 
-Common setup
-------------
+.. _setting-up-the-event:
 
-Start every session by enabling 64-bit mode and importing the building blocks
-you intend to use.  Keeping everything in one place makes it easier to reuse the
-same configuration across notebooks or scripts::
+Calculating the magnification
+-----------------------------
+
+Time is measured in days from closest approach to the binary centre
+of mass (:math:`t_0=0`). The Einstein timescale is :math:`t_E=10` days.
+Enable double precision before creating JAX arrays.
+
+.. code-block:: python
 
    import jax
+   jax.config.update("jax_enable_x64", True)
+
    import jax.numpy as jnp
+   import microjax as mj
 
-   from microjax.point_source import mag_point_source
-   from microjax.inverse_ray.lightcurve import mag_binary, mag_triple
+   times = jnp.linspace(-5.0, 10.0, 5001)
+   parameters = dict(
+       t0=0.0, tE=10.0, u0=0.1, alpha=jnp.deg2rad(50.0),
+       q=0.001, s=1.0, rho=0.005,
+   )
+   A = mj.binary_lightcurve(parameters, times, u1=0.5)
+   print(f"{A.max():.2f}")  # 10.48
 
-   jax.config.update("jax_enable_x64", True)  # stabilises the polynomial solver
+:func:`~microjax.binary_lightcurve` returns :math:`A(t)` at each input
+time. We use 5,001 points to resolve the peaks in the figure. The
+linear limb-darkening coefficient ``u1`` is a separate argument.
 
-The snippets below assume this cell has already been run.  If you restart your
-Python session, rerun it before continuing.
+The mass ratio is :math:`q=m_2/m_1`. The projected separation ``s``,
+impact parameter ``u0`` and source radius ``rho`` are in units of the
+angular Einstein radius :math:`\theta_E` for the total lens mass.
+The :doc:`trajectory angle <coordinates>` is measured counterclockwise
+from the axis pointing from lens 1 to lens 2. Pass ``alpha`` in radians.
 
-Point-source magnification
---------------------------
+.. _plotting-the-event-optional:
 
-Use ``mag_point_source`` when the source can be treated as infinitesimally small
-and you need fast magnifications for one to three lenses.
+Light curve and source trajectory
+---------------------------------
 
-Step-by-step
-~~~~~~~~~~~~
+.. figure:: _static/binary_lightcurve.png
+   :alt: The red trajectory passes outside the caustic. The dots mark the sampled peak and the source position at that time.
+   :width: 100%
 
-1. Assemble the complex source coordinates.  The real part is the x-position,
-   the imaginary part is the y-position in Einstein radii.
-2. Specify the lens configuration via ``nlenses`` and the associated parameters.
-3. Call ``mag_point_source``; the function broadcasts across any leading axes of
-   ``w`` so batches are handled automatically.
+   The maximum sampled magnification is 10.48 on day −0.55, before
+   closest approach to the centre of mass. The dots mark the same
+   epoch in both panels. The source moves towards the upper right
+   along the red line and remains outside the caustic (dark curve).
+   The cross marks lens 1. Lens 2 lies outside the plotted region.
+   Both spatial coordinates are in units of :math:`\theta_E`.
 
-Example::
-
-   w = jnp.array([
-       0.00 + 0.10j,
-       0.05 + 0.05j,
-       -0.10 + 0.02j,
-   ])
-
-   mu = mag_point_source(w, nlenses=2, s=1.0, q=0.01)
-
-   print("Magnification per sample:", mu)
-
-``nlenses=3`` introduces a third body.  Provide the additional keywords ``q3``
-(mass ratio of lens 3 to lens 1), ``r3`` (distance between lens 1 and 3), and
-``psi`` (position angle of lens 3, in radians).  All other keyword arguments are
-fully broadcastable and can be supplied as arrays if you want to sweep over a
-grid of lens parameters.
-
-Finite-source binary lenses
----------------------------
-
-``mag_binary`` computes finite-source light curves by combining a fast
-hexadecapole approximation with full inverse-ray integrations when required.
-
-1. Build the trajectory
-~~~~~~~~~~~~~~~~~~~~~~~
-
-The helper below constructs a standard rectilinear trajectory.  Feel free to
-replace it with your own sampler if you need orbital motion or parallax.
+The :ref:`geometry method <light-curve-geometry>` uses the same
+parameters and observation times as the light curve. The index
+``i = A.argmax()`` gives the peak time ``times[i]`` and the corresponding
+source position ``geom.source[i]``.
 
 .. code-block:: python
 
-   tE = 40.0                      # Einstein time (days)
-   u0 = 0.05                      # impact parameter
-   alpha = jnp.deg2rad(60.0)      # trajectory angle in radians
-   t0 = 0.0                       # time of closest approach
-   rho = 0.01                     # source radius in Einstein units
+   import matplotlib.pyplot as plt
 
-   t = t0 + jnp.linspace(-2 * tE, 2 * tE, 1024)
-   tau = (t - t0) / tE
-   y1 = -u0 * jnp.sin(alpha) + tau * jnp.cos(alpha)
-   y2 =  u0 * jnp.cos(alpha) + tau * jnp.sin(alpha)
-   w_points = jnp.array(y1 + 1j * y2, dtype=complex)   # source trajectory
+   geom = mj.binary_lightcurve.geometry(parameters, times)
+   i = A.argmax()
+   w = geom.source[i]
 
-2. Evaluate the magnification
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   fig, (ax, plane) = plt.subplots(
+       1, 2, figsize=(8, 3.2), width_ratios=[1.45, 1], layout="constrained"
+   )
+   red = "#942942"
+   ax.plot(times, A, color=red)
+   ax.plot(times[i], A[i], "o", color=red)
+   ax.set(xlabel="Time (days)", ylabel="Magnification")
 
-Call ``mag_binary`` with the trajectory, source radius, and lens parameters.  To
-start, stick with the defaults for the optional arguments and only adjust them
-if you hit performance limits.
+   geom.plot(plane)
+   plane.plot(w.real, w.imag, "o", color=red)
+   plane.set(xlim=(-0.18, 0.18), ylim=(-0.16, 0.16), xlabel="x", ylabel="y")
+   plt.show()
 
-.. code-block:: python
+.. _parameter-derivatives:
 
-   s = 0.95                       # projected separation
-   q = 5e-4                       # mass ratio (m2/m1)
-   mags = mag_binary(w_points, rho, s=s, q=q)
+Parameter derivatives
+---------------------
 
-``mag_binary`` returns magnifications aligned with the input trajectory.  If you
-need fluxes, multiply by the intrinsic source flux and add blends or baselines
-as appropriate.
-
-Fine-tuning parameters
-~~~~~~~~~~~~~~~~~~~~~~
-
-- ``r_resolution`` / ``th_resolution``  
-  Set the number of grid divisions in the radial and angular directions for the 
-  inverse-ray shooting method. Increasing these values improves the accuracy of 
-  the magnification calculation, but also raises computational and memory costs 
-  on GPUs. Users should adjust them according to their accuracy requirements 
-  and hardware limits.
-- ``MAX_FULL_CALLS``  
-  Determines the maximum number of magnification points that are computed with 
-  the image-centered ray-shooting (ICRS) method. It sets an upper limit on the 
-  points that require finite-source calculations, with the remaining points 
-  evaluated using the hexadecapole approximation.
-- ``chunk_size``  
-  Controls how many points are processed in parallel by the ICRS method via 
-  ``jax.vmap``. A larger value can improve GPU utilization but may exceed 
-  device memory, causing out-of-memory errors. Smaller values are safer but may 
-  slow down the computation. Users should tune this parameter based on their 
-  GPU capacity.
-- ``Nlimb``  
-  Sets the number of source limb points used to construct annular sectors on the 
-  lens plane, where ray-shooting integrations are performed. In most cases, 
-  users do not need to change this value. Adjust it only if catastrophic errors 
-  appear in magnification calculations.
-
-Triple lenses
--------------
-
-Triple-lens finite-source calculations are handled by ``mag_triple``.  The
-inputs mirror the binary API, but you must describe the third body explicitly.
+The adaptive CPU integrator requires forward-mode differentiation.
+By default, ``jax.jacfwd`` differentiates the first argument. Here it
+computes the derivatives with respect to all seven event parameters,
+holding the 500 observation times and ``u1`` fixed.
 
 .. code-block:: python
 
-   mags_triple = mag_triple(w_points, rho, 
-                            s=1.10,                 # separation between 1st and 2nd lenses
-                            q=0.02,                 # mass ratio (m2/m1)
-                            q3=0.50,                # mass ratio (m3/m1)
-                            r3=0.60,                # separation between center of masss for m1/m2 and m3
-                            psi=jnp.deg2rad(210.0)  # angle of 3rd lens axis in radians 
-                            )
+   obs_times = jnp.linspace(-5.0, 10.0, 500)
+   jacobian = jax.jacfwd(mj.binary_lightcurve)(parameters, obs_times, u1=0.5)
+   dA_dq = jacobian["q"]  # shape (500,)
 
-Guidelines:
-
-- Start with the same trajectory used for the binary case; only the lens system
-  changes.
-- ``psi`` is measured counter-clockwise from the lens 1–2 axis.
-
-Autodiff and ``jit``
---------------------
-
-All magnification routines are differentiable.  Wrapping them in ``jax.jit``
-gives you compiled performance, and ``jax.jacfwd`` provide derivatives for 
-inference.
+For a dictionary input, ``jacobian["q"][i]`` gives
+:math:`\partial A(t_i)/\partial q`. Use floating-point values for all
+parameters. The :ref:`parameter vector <lightcurve-vectors>` and
+the columns of the Jacobian follow ``parameter_names``.
 
 .. code-block:: python
 
-   from functools import partial
-   from jax import jacfwd, jit
+   names = mj.binary_lightcurve.parameter_names
+   p = jnp.array([parameters[name] for name in names])
+   J = jnp.column_stack([jacobian[name] for name in names])  # (500, 7)
 
-   def forward_model(q):
-       mags = mag_binary(w, rho, s=s, q=q)
-       return mags  # replace with instrument model if needed
+.. include:: _includes/jacobian_plot.inc
 
-   forward_jit = jit(forward_model)
-   J = jacfwd(forward_jit)(q)
+.. figure:: ../example/cpu/lightcurve.png
+   :alt: Binary light curve with the lens geometry and seven partial derivatives in parameter vector order.
+   :width: 100%
 
+   The top panel shows the light curve on the 5,001-point grid.
+   The lower panels show the seven columns of ``J`` at the 500
+   observation times. In the inset, blue circles mark the source disk,
+   red curves show the caustics, green curves show the critical curves
+   and crosses mark the lenses.
 
-Note: The reverse-mode automatic differentiation in ``microJAX`` is currently 
-under development due to memory handling issues.
+.. _values-and-derivatives-in-one-call:
 
+Magnification and derivatives in one call
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Trajectory helpers
-------------------
+For a fit that requires both :math:`A(t)` and its Jacobian, use
+``has_aux=True``. JAX differentiates the first output of ``with_value``
+and returns the second unchanged.
 
-For trajectories beyond straight lines, the :mod:`microjax.trajectory` package
-provides composable pieces:
+.. code-block:: python
 
-- :mod:`microjax.trajectory.parallax` – annual parallax terms.
+   def with_value(parameters, times):
+       A = mj.binary_lightcurve(parameters, times, u1=0.5)
+       return A, A
 
-These components return arrays compatible with the ``w_points`` input used above, so
-you can drop them into ``mag_binary`` / ``mag_triple`` without further changes.
+   value_and_jacobian = jax.jit(jax.jacfwd(with_value, has_aux=True))
+   jacobian, A_obs = value_and_jacobian(parameters, obs_times)
 
-Best practices
---------------
+To reproduce the figure, run the :download:`CPU script
+<../example/cpu/lightcurve.py>` from a :ref:`local checkout
+<installing-from-source>`.
 
-- Keep 64-bit mode enabled for production runs; it significantly improves the
-  stability of implicit differentiation through the polynomial solver.
-- Use :mod:`microjax.likelihood` to marginalise nuisance flux parameters instead
-  of fitting them manually—this often reduces sampler autocorrelation.
+.. code-block:: sh
+
+   python example/cpu/lightcurve.py
+
+The script saves ``lightcurve.png``, ``lightcurve.csv`` and
+``jacobian_forward.npy`` in ``results/cpu/example/``. The CSV and
+Jacobian each have one row per observation.
+The :ref:`GPU example <gpu-jacobian-examples>` uses the same event.
+See :ref:`numerical-accuracy` for checks near caustics.
+
+Magnification to observed flux
+------------------------------
+
+For source flux :math:`F_s` and blend flux :math:`F_b`, the model flux is
+
+.. math::
+
+   F(t) = F_s A(t) + F_b.
+
+The baseline flux is :math:`F_s+F_b`. Use
+:func:`~microjax.likelihood.linear_chi2` to fit :math:`F_s` and
+:math:`F_b` for each photometric data set.
+
+.. _binary-motion-example:
+
+Parallax, lens orbital motion and xallarap
+------------------------------------------
+
+For a second binary event with :math:`t_E=100` days, we add
+annual parallax, Keplerian lens orbital motion (LOM) and source
+orbital motion (xallarap) in this order. The reference epoch for
+all three effects is :math:`t_{\rm ref}=t_0` (HJD 2458400). We use a
+time step of 0.02 day to resolve the first and third peaks.
+
+The right panel uses fixed sky coordinates. The positive :math:`x`
+axis points from lens 1 to lens 2 at :math:`t_{\rm ref}`. The Parallax
+and Parallax + LOM models have the same source trajectory (dash-dotted
+line). Lens orbital motion changes the projected separation and position
+angle of the binary, so the caustic varies with time.
+
+.. figure:: _static/binary_motion.png
+   :width: 100%
+   :alt: Four light curves (left) and three source trajectories (right). The markers indicate the peaks of the red curve and the source positions at days −36.90, +0.78 and +30.52. The caustic is shown at each epoch.
+
+   The circle, square and triangle mark the peaks of the red light
+   curve and the corresponding positions on the red trajectory
+   (Parallax + xallarap). The dashed, solid and dotted caustics are
+   for days −36.90, +0.78 and +30.52 relative to :math:`t_{\rm ref}`,
+   respectively.
+
+Each peak corresponds to a cusp approach. The orange and red curves
+use the same lens orbit. With xallarap (red), the 90-day source orbit
+brings the source closer to the lower and upper cusps, increasing the
+first and third peak magnifications. The second peak changes little
+because the source position and velocity agree at :math:`t_{\rm ref}`.
+
+The :download:`complete script <../example/cpu/binary_motion.py>`
+identifies the peaks on the time grid and marks them in both panels.
+Run it from the repository root to save ``results/cpu/example/binary_motion.png``.
+
+.. code-block:: sh
+
+   python example/cpu/binary_motion.py
+
+Model parameters
+~~~~~~~~~~~~~~~~
+
+For annual parallax, specify ``times``, ``t0`` and ``tref`` in HJD − 2450000.
+The components of the microlens parallax vector are ``piEN`` (north)
+and ``piEE`` (east).
+
+For the :ref:`circular source orbit <circular-xallarap-parameters>`,
+``xi`` is the primary's barycentric semimajor axis in units of
+:math:`\theta_E` and ``period`` is in days. The orbit is inclined
+by 0.4 rad to the sky plane. At ``tref`` the orbital phase is
+1.1 rad from the ascending node.
+
+With ``node=0.0``, the ascending node lies along the unperturbed
+source motion (:math:`+\tau`). The angle ``alpha=1.6`` gives the
+direction of this motion relative to the binary axis at ``tref``.
+For fits that report ``xiEN`` and ``xiEE``, see
+:ref:`xallarap vector components <xallarap-vector-components>`.
+
+.. literalinclude:: ../example/cpu/binary_motion.py
+   :language: python
+   :start-at: tref = 8400.0
+   :end-before: days = np.asarray
+   :dedent: 4
+
+Caustics at the three peaks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In ``curve.geometry()``, ``times`` specifies the full source trajectory.
+The argument ``epoch`` selects the lens positions and caustic at one
+time. We locate the local maxima of the full model on the time
+grid. Each index in ``peaks`` selects both the source position and the
+epoch of the caustic.
+
+.. literalinclude:: ../example/cpu/binary_motion.py
+   :language: python
+   :prepend: import numpy as np
+   :start-at: days = np.asarray
+   :end-before: fig, (ax, plane) = plt.subplots
+   :dedent: 4
+
+.. raw:: html
+
+   <details><summary>Plotting code for the four light curves and the caustics at the three peaks</summary>
+
+.. literalinclude:: ../example/cpu/binary_motion.py
+   :language: python
+   :prepend: import matplotlib.pyplot as plt
+   :start-at: STATIC =
+   :end-before: def main()
+
+.. literalinclude:: ../example/cpu/binary_motion.py
+   :language: python
+   :start-at: fig, (ax, plane) = plt.subplots
+   :end-before: output = Path
+   :dedent: 4
+   :append: plt.show()
+
+.. raw:: html
+
+   </details>
+
+See :ref:`fitting-motion-parameters` to vary the parallax and source
+orbit in a fit.

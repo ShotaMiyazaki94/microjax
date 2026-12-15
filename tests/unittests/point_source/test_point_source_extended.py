@@ -1,4 +1,7 @@
+"""Verify physical images, Jacobian sums and critical curves in both lens frames."""
+
 import numpy as np
+import jax
 import jax.numpy as jnp
 from jax import config
 
@@ -8,10 +11,10 @@ from microjax.point_source import (
     lens_eq,
     lens_eq_det_jac,
     _images_point_source,
-    _images_point_source_sequential,
     mag_point_source,
     critical_and_caustic_curves,
 )
+from microjax.lens_geometry import triple_lens_geometry
 
 import pytest
 
@@ -61,23 +64,100 @@ def test_critical_caustic_mapping_binary():
 
 
 def test_triple_images_shape_and_mask_reasonable():
-    params = {"s": 0.9, "q": 0.3, "q3": 0.2, "r3": 0.4, "psi": 0.3}
-    a = 0.5 * params["s"]
-    e1 = params["q"] / (1.0 + params["q"] + params["q3"]) 
-    e2 = 1.0 / (1.0 + params["q"] + params["q3"]) 
-    w = -0.1 + 0.2j
-    z, m = _images_point_source(w, nlenses=3, a=a, r3=params["r3"], psi=params["psi"], e1=e1, e2=e2)
-    # For a triple lens, up to 10 images are possible; check non-zero mask entries
-    assert np.array(z).ndim == 1
-    assert np.sum(np.array(m)) >= 1
+    geometry = triple_lens_geometry(s=0.9, q=0.3, q3=0.2, s3=0.4, psi=0.3)
+    z, mask = _images_point_source(-0.1 + 0.2j, nlenses=3, **geometry.midpoint_params)
+    assert z.shape == mask.shape == (10,)
+    assert np.sum(mask) in (4, 6, 8, 10)
 
 
 def test_triple_magnification_finite_far_field():
-    params = {"s": 0.9, "q": 0.3, "q3": 0.2, "r3": 0.4, "psi": 0.3}
+    params = {"s": 0.9, "q": 0.3, "q3": 0.2, "s3": 0.4, "psi": 0.3}
     w = 100.0 + 0.0j
     A = float(np.array(mag_point_source(jnp.array(w), nlenses=3, **params)))
     # Should approach 1 for very large |w|
     assert np.isclose(A, 1.0, rtol=1e-8, atol=1e-8)
+
+
+def test_triple_geometry_keeps_binary_com_public_and_total_com_internal():
+    params = {"s": 0.9, "q": 0.3, "q3": 0.2, "s3": 0.4, "psi": 0.7}
+    geometry = triple_lens_geometry(**params)
+    expected_center_of_mass = (
+        -geometry.a * geometry.e2
+        + geometry.a * geometry.e1
+        + geometry.r3_complex * geometry.e3
+    )
+    expected_binary_shift = (
+        geometry.a * (1.0 - params["q"]) / (1.0 + params["q"])
+    )
+    assert np.isclose(complex(geometry.shifted), expected_binary_shift)
+    assert np.isclose(
+        complex(geometry.total_shifted), -complex(expected_center_of_mass)
+    )
+    assert not np.isclose(float(geometry.total_shifted.imag), 0.0)
+
+
+def test_triple_public_shift_is_independent_of_third_lens():
+    s, q = 0.9, 0.3
+    geometry = triple_lens_geometry(s, q, 0.8, 0.4, 0.7)
+    expected = 0.5 * s * (1.0 - q) / (1.0 + q)
+    assert np.isclose(complex(geometry.shifted), expected, atol=1e-15)
+
+
+def test_triple_magnification_matches_midpoint_frame_inverse_det():
+    params = {"s": 0.9, "q": 0.3, "q3": 0.2, "s3": 0.4, "psi": 0.7}
+    geometry = triple_lens_geometry(**params)
+    w_binary_com = jnp.asarray(-0.1 + 0.2j)
+    w_midpoint = w_binary_com - geometry.shifted
+    images, mask = _images_point_source(w_midpoint, nlenses=3, **geometry.midpoint_params)
+    det = lens_eq_det_jac(images, nlenses=3, **geometry.midpoint_params)
+    expected = jnp.sum(jnp.where(mask, 1.0 / jnp.abs(det), 0.0))
+    actual = mag_point_source(w_binary_com, nlenses=3, **params)
+    assert np.isclose(float(actual), float(expected), rtol=1e-11, atol=1e-12)
+
+
+def test_triple_critical_caustic_mapping_uses_binary_center_of_mass():
+    # Compute the deflections in the public frame, independently of the solver's geometry.
+    s, q, q3 = 1.2, 1 / 3, 0.02
+    d13 = 0.9 + 0.6j
+    critical, caustic = critical_and_caustic_curves(
+        npts=64, nlenses=3, s=s, q=q, q3=q3, s3=abs(d13), psi=np.angle(d13)
+    )
+    positions = np.array([-0.3, 0.9, 0.6 + 0.6j])
+    masses = np.array([1.0, q, q3]) / (1 + q + q3)
+    distances = np.conj(np.asarray(critical)[..., None] - positions)
+    np.testing.assert_allclose(caustic, critical - np.sum(masses / distances, axis=-1), atol=1e-10)
+    np.testing.assert_allclose(np.abs(np.sum(masses / distances**2, axis=-1)), 1.0, atol=1e-9)
+
+
+def test_triple_binary_frame_gradient_matches_both_ad_modes():
+    source = jnp.asarray(-0.1 + 0.2j)
+
+    def magnification(q3):
+        return mag_point_source(
+            source,
+            nlenses=3,
+            s=0.9,
+            q=0.3,
+            q3=q3,
+            s3=0.4,
+            psi=0.7,
+        )
+
+    q3 = jnp.asarray(0.2)
+    forward = jax.jacfwd(magnification)(q3)
+    reverse = jax.grad(magnification)(q3)
+    step = 1e-4
+    finite_difference = (
+        magnification(q3 - 2.0 * step)
+        - 8.0 * magnification(q3 - step)
+        + 8.0 * magnification(q3 + step)
+        - magnification(q3 + 2.0 * step)
+    ) / (12.0 * step)
+    assert np.isfinite(float(reverse))
+    assert np.isclose(float(reverse), float(forward), rtol=1e-10, atol=1e-9)
+    assert np.isclose(
+        float(forward), float(finite_difference), rtol=1e-8, atol=1e-7
+    )
 
 
 def test_invalid_nlenses_raises():
