@@ -1,10 +1,12 @@
-A binary light curve
-====================
+.. _a-binary-light-curve:
 
-We first calculate the light curve of a static binary lens with
-:math:`q=10^{-3}` and :math:`s=1` for two source radii. A
-:ref:`second example <binary-motion-example>` includes annual parallax
-and orbital motion of the lens and source.
+Binary lens
+===========
+
+We calculate the light curve and :ref:`parameter derivatives
+<parameter-derivatives>` for a static binary with :math:`q=10^{-3}`
+and :math:`s=1`. A :ref:`second example <binary-motion-example>`
+includes annual parallax and orbital motion of the lens and source.
 
 .. _setting-up-the-event:
 
@@ -104,8 +106,72 @@ magnification decreases from 10.48 to 10.28.
    ax.legend()
    plt.show()
 
-The :ref:`derivative with respect to the source radius
-<looking-at-one-derivative>` changes sign during this rise.
+.. _parameter-derivatives:
+
+Parameter derivatives
+---------------------
+
+The adaptive CPU integrator requires forward-mode differentiation.
+By default, ``jax.jacfwd`` differentiates the first argument. Here it
+computes the derivatives of :math:`A(t)` with respect to the seven
+entries in ``parameters`` at :math:`\rho=0.005`, holding ``times`` and
+``u1`` fixed.
+
+.. code-block:: python
+
+   jacobian = jax.jacfwd(mj.binary_lightcurve)(parameters, times, u1=0.5)
+   dA_drho = jacobian["rho"]  # shape (500,)
+
+For a dictionary input, ``jacobian["rho"][i]`` gives
+:math:`\partial A(t_i)/\partial\rho`. For a :ref:`parameter vector
+<lightcurve-vectors>`, the Jacobian has shape ``(500, 7)``, with one
+row per epoch and columns in the order ``t0, tE, u0, q, s, alpha, rho``.
+Use floating-point values for all parameters.
+
+.. figure:: ../example/cpu/lightcurve.png
+   :alt: Binary light curve with the lens geometry and seven partial derivatives. The derivative with respect to source radius changes sign on the rise to the peak.
+   :width: 100%
+
+   The lower panels show the derivatives in parameter vector order.
+   In the inset, blue circles mark the source disk at successive epochs,
+   red curves show the caustics, green curves show the critical curves
+   and crosses mark the lenses.
+
+In the last panel, :math:`\partial A/\partial\rho` changes sign
+during the steep rise to the peak. The :ref:`HMC example
+<looking-at-one-derivative>` compares the time between the two
+extrema with the observing cadence.
+
+.. _values-and-derivatives-in-one-call:
+
+Magnification and derivatives in one call
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For a fit that requires both :math:`A(t)` and its Jacobian, use
+``has_aux=True``. JAX differentiates the first output of ``with_value``
+and returns the second unchanged.
+
+.. code-block:: python
+
+   def with_value(parameters, times):
+       A = mj.binary_lightcurve(parameters, times, u1=0.5)
+       return A, A
+
+   value_and_jacobian = jax.jit(jax.jacfwd(with_value, has_aux=True))
+   jacobian, A = value_and_jacobian(parameters, times)
+
+To reproduce the figure, run the :download:`CPU script
+<../example/cpu/lightcurve.py>` from a :ref:`local checkout
+<installing-from-source>`.
+
+.. code-block:: sh
+
+   python example/cpu/lightcurve.py
+
+The script saves ``lightcurve.png``, ``lightcurve.csv`` (time and
+magnification) and ``jacobian_forward.npy`` in ``results/cpu/example/``.
+The :ref:`GPU example <gpu-jacobian-examples>` uses the same event.
+See :ref:`numerical-accuracy` for checks near caustics.
 
 Magnification to observed flux
 ------------------------------
@@ -116,6 +182,8 @@ For source flux :math:`F_s` and blend flux :math:`F_b`, the model flux is
 
    F(t) = F_s A(t) + F_b.
 
+For fixed :math:`F_s` and :math:`F_b`, the flux derivative is
+:math:`\partial F/\partial\rho=F_s\,\partial A/\partial\rho`.
 The baseline flux is :math:`F_s+F_b`. Use
 :func:`~microjax.likelihood.linear_chi2` to fit :math:`F_s` and
 :math:`F_b` for each photometric data set.
@@ -154,6 +222,11 @@ because the source position and velocity agree at :math:`t_{\rm ref}`.
 
 The :download:`complete script <../example/cpu/binary_motion.py>`
 identifies the peaks on the time grid and marks them in both panels.
+Run it from the repository root to save ``results/cpu/example/binary_motion.png``.
+
+.. code-block:: sh
+
+   python example/cpu/binary_motion.py
 
 Model parameters
 ~~~~~~~~~~~~~~~~

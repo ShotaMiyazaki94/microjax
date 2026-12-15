@@ -24,8 +24,9 @@ for your hardware and select ``backend="gpu"`` as shown in :doc:`working_with_ja
 Local installation for the example scripts
 ------------------------------------------
 
-The :doc:`example scripts <examples/index>` are in the repository.
-To run them or edit microJAX, install a local checkout.
+To run the scripts for the :doc:`binary lens <usage>` and
+:doc:`triple lens <examples/index>` or edit microJAX, install a local
+checkout.
 
 .. code-block:: sh
 
@@ -36,5 +37,5 @@ To run them or edit microJAX, install a local checkout.
 Run the scripts from this directory. The :doc:`HMC example <inference>`
 lists its additional dependencies.
 
-The code in :doc:`usage` runs with either installation of the
-``develop`` branch.
+The Python snippets in both guides run with either installation
+of the ``develop`` branch.

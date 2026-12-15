@@ -158,7 +158,7 @@ listed in ``free``. All other parameters retain their values in ``both``.
 
    J = jax.jacfwd(model)(x0)  # (801, 5)
 
-The :doc:`Jacobian <../autodiff>` has one row per observation.
+The :ref:`Jacobian <parameter-derivatives>` has one row per observation.
 The columns follow ``free``. For example, ``J[:, 1]`` gives the
 same derivative as ``jac["piEN"]``.
 

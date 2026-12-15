@@ -18,10 +18,12 @@ The :doc:`binary-lens example <usage>` below uses the
    caustic. The dots mark the peak of the light curve and the source
    position at the same epoch.
 
+* The :ref:`Jacobian <parameter-derivatives>` and :doc:`HMC <inference>`
+  examples use the binary event shown above.
+* The :doc:`triple-lens example <examples/index>` varies the mass ratio
+  and position of the third lens.
 * See :doc:`coordinates` for the sign of :math:`u_0`, the definition
   of :math:`\alpha` and the :ref:`conversion to VBMicrolensing <vbm-coordinates>`.
-* The :doc:`Jacobian <autodiff>` and :doc:`HMC <inference>` examples
-  use the same binary event.
 * The :doc:`finite-source algorithm <finite_source_cpu>` and
   :doc:`benchmarks <benchmarks>` describe the CPU integration and its accuracy.
 
@@ -32,10 +34,9 @@ The :doc:`binary-lens example <usage>` below uses the
 
    getting_started
    usage
-   coordinates
-   autodiff
-   inference
    examples/index
+   coordinates
+   inference
 
 .. toctree::
    :hidden:

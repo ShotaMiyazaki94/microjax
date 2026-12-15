@@ -34,6 +34,7 @@ html_theme = "sphinx_book_theme"
 html_title = "microJAX"
 html_logo = "../logo/microjax.png"
 html_static_path = ["_static"]
+html_extra_path = ["_redirects"]
 html_css_files = ["custom.css"]
 html_theme_options = {
     "repository_url": "https://github.com/ShotaMiyazaki94/microjax",

@@ -35,6 +35,24 @@ Here ``source_tile_size=256`` reduces the binary-lens batch size from
 512 to 256 source positions to limit memory use. The
 :ref:`limb sampling and quadrature orders <gpu-configuration>` are unchanged.
 
+.. _gpu-jacobian-examples:
+
+GPU examples
+~~~~~~~~~~~~
+
+With GPU-enabled JAX, run the :download:`binary
+<../example/gpu/jacobian-binary/code/jacobian.py>` or
+:download:`triple <../example/gpu/jacobian-triple/code/jacobian.py>`
+script from the repository root.
+
+.. code-block:: sh
+
+   python example/gpu/jacobian-binary/code/jacobian.py
+   python example/gpu/jacobian-triple/code/jacobian.py
+
+Each script saves the light curve, Jacobian and figures in the
+corresponding ``outputs/`` directory.
+
 .. _precision-and-compilation:
 
 Compiling and timing a model
@@ -69,11 +87,16 @@ measures the full evaluation time.
    A = model(parameters, times).block_until_ready()
    print(f"{1e3 * (time.perf_counter() - start):.2f} ms")
 
+.. _numerical-accuracy:
+
 Numerical accuracy
 ------------------
 
 Near a caustic, derivatives can be more sensitive to integration
-resolution than magnifications. Check both at a few representative
-times against an independent calculation. Neither backend accepts a
-target relative error. Inspect :ref:`CPU status flags <cpu-status>`
-or look for ``NaN`` on GPU.
+resolution than magnifications. Compare both with an independent
+calculation at representative epochs, including the caustic approach
+or crossing. See :ref:`cpu-crossing-derivatives` for the effect of
+moving integration limits on the CPU.
+
+Neither backend accepts a target relative error. Inspect
+:ref:`CPU status flags <cpu-status>` or look for ``NaN`` on GPU.

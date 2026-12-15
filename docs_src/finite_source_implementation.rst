@@ -291,8 +291,39 @@ Reaching this limit alone sets no status flag.
 
 A zero :ref:`status <cpu-status>` gives no error bound and does
 not indicate which method was used. See :doc:`benchmarks` for
-measured errors and :ref:`cpu-crossing-derivatives` for the
-effect on derivatives.
+measured magnification errors.
+
+.. _cpu-crossing-derivatives:
+.. _how-the-image-boundaries-move:
+
+Derivatives of image boundary positions
+---------------------------------------
+
+The integration limits along a :ref:`line or ray <cpu-boundary-roots>`
+depend on the event parameters. Let :math:`\ell` be the coordinate
+along the line and :math:`p` a parameter such as :math:`\rho`.
+At each crossing of the image boundary,
+
+.. math::
+
+   H(\ell,p)=|\mathcal L(z(\ell))-w_c|^2-\rho^2=0.
+
+For a simple root, ``real_crossings`` in ``line_roots.py`` computes
+the motion of the crossing by implicit differentiation,
+
+.. math::
+
+   \frac{d\ell}{dp}=-\frac{\partial H/\partial p}{\partial H/\partial \ell}.
+
+The numerator is evaluated at fixed :math:`\ell`. At a tangency,
+two roots merge and the denominator vanishes. For a polar ray,
+the solver locates the :ref:`tangency <cpu-polar-tangencies>` by
+solving for both :math:`r` and :math:`\theta`.
+
+The :ref:`Jacobian <parameter-derivatives>` uses the cuts and panels
+selected for the current parameters. A small change in a parameter
+can change that selection. Convergence of the two image moments
+alone does not establish :ref:`derivative accuracy <numerical-accuracy>`.
 
 .. _cpu-gpu-rules:
 

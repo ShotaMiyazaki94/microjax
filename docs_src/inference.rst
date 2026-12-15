@@ -34,13 +34,7 @@ Example results
    :math:`\log_{10}\rho`.
 
 All seven injected values lie within the central 95% posterior
-intervals. The source radius is poorly constrained. Its 95% interval
-extends almost to the prior lower bound of :math:`10^{-4}`.
-
-The source radius crossing time :math:`t_* = \rho t_E = 1.2` hours
-is shorter than the four-hour cadence. Only one observation falls
-between the :ref:`extrema of the magnification derivative
-<looking-at-one-derivative>` :math:`\partial A/\partial\rho`.
+intervals.
 
 .. csv-table:: Event-parameter summaries from this run
    :header: "Parameter", "Injected", "Median", "Central 95% interval", "ESS"
@@ -64,6 +58,23 @@ This run used microJAX
 JAX 0.8.0 and NumPyro 0.19.0 in double precision. We retained 1,000
 draws from one chain after 500 warm-up steps. No divergences occurred
 and no iteration reached the maximum tree depth.
+
+.. _looking-at-one-derivative:
+
+Source radius and cadence
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The source radius is poorly constrained. Its 95% interval extends
+almost to the prior lower bound of :math:`10^{-4}`. The injected
+source radius crossing time :math:`t_* = \rho t_E = 1.2` hours is
+shorter than the four-hour cadence.
+
+On the 500-point grid of the :ref:`binary example <parameter-derivatives>`,
+:math:`\partial A/\partial\rho` reaches its maximum on day −0.671
+and its minimum on day −0.581. A small increase in :math:`\rho` raises
+the magnification at the first epoch and lowers it at the second.
+Only one simulated observation (day −0.585) falls in the 2.2 hours
+between these extrema.
 
 Running the example
 -------------------

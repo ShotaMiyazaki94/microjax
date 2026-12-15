@@ -149,8 +149,8 @@ Parameter vectors and derivatives
 Each light-curve function has a ``parameter_names`` attribute giving
 the vector order. The first seven entries are
 ``t0, tE, u0, q, s, alpha, rho``, followed by the additional parameters
-in the model table. The columns of the :doc:`Jacobian <../autodiff>`
-follow the same order.
+in the model table. The columns of the :ref:`Jacobian
+<parameter-derivatives>` follow the same order.
 
 For a dictionary, ``jax.jacfwd`` returns derivatives by name, e.g.
 ``jacobian["rho"]``. Use a dictionary to fit parallax or xallarap

@@ -8,8 +8,8 @@ darkening on CPU and GPU.
 
 [Documentation](https://shotamiyazaki94.github.io/microjax/) ·
 [Installation](https://shotamiyazaki94.github.io/microjax/getting_started.html) ·
-[First light curve](https://shotamiyazaki94.github.io/microjax/usage.html) ·
-[Examples](https://shotamiyazaki94.github.io/microjax/examples/index.html) ·
+[Binary lens](https://shotamiyazaki94.github.io/microjax/usage.html) ·
+[Triple lens](https://shotamiyazaki94.github.io/microjax/examples/index.html) ·
 [Benchmarks](https://shotamiyazaki94.github.io/microjax/benchmarks.html) ·
 [API](https://shotamiyazaki94.github.io/microjax/modules.html) ·
 [Citation](https://shotamiyazaki94.github.io/microjax/citing.html)
