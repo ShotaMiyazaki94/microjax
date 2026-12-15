@@ -1,12 +1,13 @@
 microJAX
 ========
 
-microJAX computes microlensing light curves and their parameter derivatives
-for binary and triple lenses. It supports finite sources with linear limb
-darkening on CPU and GPU.
+microJAX computes binary- and triple-lens microlensing light curves and
+their parameter derivatives. The default :doc:`CPU integrator
+<finite_source_cpu>` supports finite sources with linear limb darkening.
+The :ref:`GPU integrator <gpu-configuration>` is optional.
 
-The :doc:`binary-lens example <usage>` below uses the
-:doc:`development version <getting_started>` of microJAX.
+See :doc:`getting_started` for the 0.2.0 API and changes from 0.1.1.
+The :doc:`binary-lens example <usage>` reproduces the figure below.
 
 .. figure:: _static/binary_lightcurve.png
    :alt: Binary light curve and source trajectory. Two dots identify the peak and the source position at that time.

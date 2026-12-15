@@ -79,6 +79,27 @@ batch. Save its configuration, numerical outputs, and log under `results/`;
 use a notebook to load those outputs and make plots. There is no need to keep
 a notebook session open while the calculation runs.
 
+## Checking a release
+
+Build from a clean checkout of the release commit. Run the following
+commands in a fresh Python environment at the repository root.
+
+```bash
+python -m pip install build twine pytest
+python -m build
+python -m twine check --strict dist/*
+python -m pip install dist/*.whl
+python -m pip check
+python -m pytest -q -o pythonpath= -m fast tests/unittests/magnification
+python -m pytest -q -o pythonpath= tests/unittests/trajectory/test_source.py
+```
+
+`python -m build` builds the wheel from the source distribution.
+The `pythonpath` override keeps `src/` off the test import path so that
+the CPU derivative and Earth ephemeris checks use the installed wheel.
+Compare the CPU benchmark with the previous run and record the Python
+and JAX versions in the release pull request.
+
 ## Commits and pull requests
 
 Commit source, documentation, focused tests, and small required fixtures.

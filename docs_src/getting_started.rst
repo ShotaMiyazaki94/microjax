@@ -1,23 +1,35 @@
 Installation
 ============
 
-The examples use the ``develop`` branch of microJAX and Matplotlib.
-For CPU calculations, install both with the following command
-(requires Git).
+Install ``microjaxx`` and use ``import microjax`` in Python. Version 0.2.0
+requires Python 3.9 or later and JAX 0.4.30 or later. The CPU integrator
+is the default. The examples also use Matplotlib.
+
+Until 0.2.0 is available on `PyPI <https://pypi.org/project/microjaxx/>`_,
+:ref:`install from source <installing-from-source>`. To install the
+release, run
 
 .. code-block:: sh
 
-   python -m pip install \
-       git+https://github.com/ShotaMiyazaki94/microjax.git@develop \
-       matplotlib
-
-The PyPI release is available with ``python -m pip install microjaxx``.
-Its API may differ from the ``develop`` branch. Both versions use
-``import microjax`` in Python.
+   python -m pip install microjaxx==0.2.0 matplotlib
 
 For GPU calculations, follow the
 `JAX installation guide <https://docs.jax.dev/en/latest/installation.html>`_
-for your hardware and select ``backend="gpu"`` as shown in :doc:`working_with_jax`.
+for your hardware. See :doc:`working_with_jax` for algorithm selection
+and :ref:`derivative accuracy <numerical-accuracy>`.
+
+Upgrading from 0.1.1
+--------------------
+
+The :ref:`light-curve functions <event-light-curves>` and
+:ref:`source-position functions <source-position-api>` replace the
+``microjax.inverse_ray`` API. To reproduce the :doc:`methods paper
+<citing>`, install ``microjaxx==0.1.1``.
+
+For triple lenses, ``s3`` and ``psi`` now specify the position of lens 3
+relative to lens 1. :ref:`Convert saved midpoint coordinates
+<triple-midpoint-migration>` before reusing a fit. Both conventions
+use ten parameters, so the array length cannot identify the convention.
 
 .. _installing-from-source:
 
@@ -36,6 +48,3 @@ checkout.
 
 Run the scripts from this directory. The :doc:`HMC example <inference>`
 lists its additional dependencies.
-
-The Python snippets in both guides run with either installation
-of the ``develop`` branch.

@@ -2,7 +2,15 @@
 
 ## Unreleased — 0.2.0
 
-This release introduces a new API for binary- and triple-lens modeling.
+The default CPU integrator computes binary- and triple-lens light curves
+and their forward derivatives for uniform and linearly limb-darkened
+sources. This release requires Python 3.9 or later and JAX 0.4.30 or later.
+
+### Upgrading from 0.1.1
+
+The new functions replace `microjax.inverse_ray`. Select the integration
+algorithm when creating a function with `make_*`. For the implementation
+used in the methods paper, use the `v0.1.1` Git tag or `microjaxx==0.1.1`.
 
 - Call `binary_lightcurve(parameters, times, u1=...)` or `triple_lightcurve`
   for a static lens. For a moving binary use `linear_binary_lightcurve`,
@@ -40,6 +48,9 @@ This release introduces a new API for binary- and triple-lens modeling.
   The low-level lens mapping and multipole expansion take the complex
   midpoint coordinate `r3_complex`. Obtain their keyword arguments from
   `triple_lens_geometry(s, q, q3, s3, psi).midpoint_params`.
+
+### Source and lens motion
+
 - Added `source_trajectory` and `xallarap_offsets` for one or two luminous
   sources. The ephemeris function `compute_parallax_ephem` is also available
   as `parallax_offsets`. `dir(microjax.trajectory)` shows the eight main
@@ -49,12 +60,21 @@ This release introduces a new API for binary- and triple-lens modeling.
   a circular orbit and returns NaNs. Keplerian orbits use the supplied `ar`
   without adding `1e-8`. The Kepler solver now handles high eccentricity
   near periastron and differentiates the implicit equation.
+
+### Magnification and inference
+
 - CPU binary and triple calculations share an adaptive image integrator.
   Uniform and linearly limb-darkened sources use the same calculation, with
   `u1=0` selecting a uniform brightness profile. `return_info=True` adds
   status flags without discarding the calculated magnification.
-- GPU calculations integrate image boundaries in batches. `BinaryMagConfig`
-  and `TripleMagConfig` control boundary sampling and batching.
+- The optional GPU integrator uses image boundaries. `BinaryMagConfig`
+  and `TripleMagConfig` control boundary sampling and batching. Near
+  caustics, compare derivatives with the CPU result before fitting.
+  See the [triple-lens example](https://shotamiyazaki94.github.io/microjax/working_with_jax.html#numerical-accuracy)
+  for the effect of finite boundary sampling.
+- GPU configuration checks that `n_limb` is an integer. The minimum is
+  64 for a binary and 4 for a triple, including the repeated endpoint
+  for the triple. The defaults remain 64 and 128, respectively.
 - Added CPU and GPU examples with light curves, image geometry, and parameter
   derivatives, plus CPU accuracy and speed maps against VBMicrolensing.
 - Added a CPU HMC injection–recovery example with local-fit initialization,
@@ -62,6 +82,9 @@ This release introduces a new API for binary- and triple-lens modeling.
 - Stabilized the Gaussian flux likelihood for nearly constant magnification.
 - Fixed `linear_chi2` for omitted and scalar uncertainties. Omitting `err`
   gives unit weights, and a single standard deviation applies to every point.
+
+### Removed functions
+
 - `microjax.utils` now exports only `match_points`. Use masked `jax.numpy`
   operations in place of `first_nonzero`, `last_nonzero`, `first_zero`,
   `min_zero_avoiding`, `max_zero_avoiding` and `sparse_argsort`.
@@ -75,10 +98,6 @@ This release introduces a new API for binary- and triple-lens modeling.
   `microjax.lens_geometry` with the point-source solver.
 - Single-lens modeling has moved to
   [singlens](https://github.com/ShotaMiyazaki94/singlens).
-
-For the published methods-paper implementation, use the `v0.1.1` Git tag or
-`microjaxx==0.1.1`. The API above replaces the previous `inverse_ray` imports
-and per-call backend arguments.
 
 ## 0.1.1 — paper version
 

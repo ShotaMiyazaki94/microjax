@@ -14,12 +14,11 @@ operations inside the model.
 CPU and GPU
 -----------
 
-The ``backend`` argument selects the
-:ref:`integration algorithm <cpu-gpu-rules>`. JAX selects the
-device independently.
+The ``backend`` argument of the ``make_*`` functions selects the
+:ref:`integration algorithm <cpu-gpu-rules>`. The default is
+``backend="cpu"``. JAX selects the device independently.
 
-* ``mj.binary_lightcurve`` uses the CPU algorithm. To run the example
-  on the CPU even when a GPU is available, use
+* To run the example on the CPU even when a GPU is available, use
   ``JAX_PLATFORMS=cpu python example/cpu/lightcurve.py``.
 * For the GPU algorithm, install :doc:`GPU-enabled JAX <getting_started>`
   and create the light-curve function with ``backend="gpu"``.
@@ -97,6 +96,14 @@ resolution than magnifications. Compare both with an independent
 calculation at representative epochs, including the caustic approach
 or crossing. See :ref:`cpu-crossing-derivatives` for the effect of
 moving integration limits on the CPU.
+
+For fits near caustics, start with the CPU integrator. In the
+:ref:`triple-lens example <triple-example>` at day 8.24324, the
+GPU algorithm with ``n_limb=128`` gave derivatives with respect to
+``q3`` and ``s3`` about 20% and 9% below the
+:download:`independent reference values <../tools/cpu_triple_cases.json>`,
+respectively. This comparison ran on a CPU with four sources per
+batch. Check the derivatives separately on the target CUDA device.
 
 Neither backend accepts a target relative error. Inspect
 :ref:`CPU status flags <cpu-status>` or look for ``NaN`` on GPU.
