@@ -37,8 +37,13 @@ def test_triple_config_has_the_one_pass_defaults():
     ]
 
 
+def test_triple_limb_needs_three_distinct_points():
+    with pytest.raises(ValueError, match="at least 4"):
+        TripleMagConfig(n_limb=3)
+
+
 @pytest.mark.parametrize("config_type", [BinaryMagConfig, TripleMagConfig])
-@pytest.mark.parametrize("name", ["source_tile_size", "radial_chunk_size"])
+@pytest.mark.parametrize("name", ["n_limb", "source_tile_size", "radial_chunk_size"])
 @pytest.mark.parametrize("value", [0, -1])
 def test_scheduler_config_rejects_non_positive_sizes(config_type, name, value):
     with pytest.raises(ValueError, match=rf"{name} must be positive"):
@@ -46,7 +51,7 @@ def test_scheduler_config_rejects_non_positive_sizes(config_type, name, value):
 
 
 @pytest.mark.parametrize("config_type", [BinaryMagConfig, TripleMagConfig])
-@pytest.mark.parametrize("name", ["source_tile_size", "radial_chunk_size"])
+@pytest.mark.parametrize("name", ["n_limb", "source_tile_size", "radial_chunk_size"])
 @pytest.mark.parametrize("value", [True, 1.5])
 def test_scheduler_config_rejects_non_integer_sizes(config_type, name, value):
     with pytest.raises(TypeError, match=rf"{name} must be a positive integer"):

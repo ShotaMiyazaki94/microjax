@@ -5,7 +5,7 @@ from operator import index
 
 
 def _validate_positive_integer(name: str, value: int) -> None:
-    """Require a positive integer index for a batch dimension, excluding booleans."""
+    """Require a positive integer count, excluding booleans."""
 
     if isinstance(value, bool):
         raise TypeError(f"{name} must be a positive integer")
@@ -31,8 +31,9 @@ class _BoundaryMagConfig:
     radial_chunk_size: int = 8
 
     def __post_init__(self) -> None:
-        """Check that both batch sizes define valid array dimensions."""
+        """Check the limb count and both batch dimensions."""
 
+        _validate_positive_integer("n_limb", self.n_limb)
         _validate_positive_integer("source_tile_size", self.source_tile_size)
         _validate_positive_integer("radial_chunk_size", self.radial_chunk_size)
 
@@ -62,10 +63,16 @@ class TripleMagConfig(_BoundaryMagConfig):
     """Configure source-limb tracing and batching for a triple lens.
 
     The light-curve solver traces ``n_limb`` points including the repeated
-    endpoint. Batch sizes affect memory use independently of that count.
+    endpoint. At least four samples are needed for three distinct points.
+    This minimum does not ensure adequate resolution near a caustic.
     """
 
     n_limb: int = 128
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.n_limb < 4:
+            raise ValueError("triple n_limb must be at least 4 including the repeated endpoint")
 
 
 DEFAULT_BINARY_CONFIG = BinaryMagConfig()
