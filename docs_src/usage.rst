@@ -85,43 +85,6 @@ source position ``geom.source[i]``.
    plane.set(xlim=(-0.18, 0.18), ylim=(-0.16, 0.16), xlabel="x", ylabel="y")
    plt.show()
 
-.. _source-radius-comparison:
-
-Effect of the source radius
----------------------------
-
-We compare two source radii on a finer grid around the dip and
-the following peak. The time step is 0.001 day.
-
-.. code-block:: python
-
-   t_peak = jnp.linspace(-1.4, -0.2, 1201)
-   larger = dict(parameters, rho=0.010)
-   A_small = mj.binary_lightcurve(parameters, t_peak, u1=0.5)
-   A_large = mj.binary_lightcurve(larger, t_peak, u1=0.5)
-
-   fig, (ax, diff) = plt.subplots(
-       2, 1, figsize=(7, 4.2), sharex=True, height_ratios=[2, 1],
-       layout="constrained",
-   )
-   ax.plot(t_peak, A_small, color="#942942", label=r"$\rho=0.005$")
-   ax.plot(t_peak, A_large, "--", color="#087e98", label=r"$\rho=0.010$")
-   ax.set_ylabel("Magnification")
-   ax.legend(frameon=False)
-   diff.axhline(0, color="0.7", lw=0.8)
-   diff.plot(t_peak, A_large - A_small, color="#24374a")
-   diff.set(xlim=(-1.4, -0.2), xlabel="Time (days)", ylabel=r"$\Delta A$")
-   plt.show()
-
-.. figure:: _static/binary_source_radius.png
-   :alt: The larger source gives a shallower dip and a lower peak. The magnification difference changes sign during the rise.
-   :width: 100%
-
-   Increasing :math:`\rho` from 0.005 (solid) to 0.010 (dashed)
-   makes the dip shallower and reduces the peak magnification from
-   10.48 to 10.29. The lower panel shows
-   :math:`\Delta A=A(t;0.010)-A(t;0.005)`.
-
 .. _parameter-derivatives:
 
 Parameter derivatives
@@ -162,10 +125,13 @@ the columns of the Jacobian follow ``parameter_names``.
    red curves show the caustics, green curves show the critical curves
    and crosses mark the lenses.
 
+.. _source-radius-comparison:
+.. _effect-of-the-source-radius:
+
 In the last panel, :math:`\partial A/\partial\rho` changes sign
 during the steep rise to the peak. The :ref:`HMC example
-<looking-at-one-derivative>` compares the time between the two
-extrema with the observing cadence.
+<looking-at-one-derivative>` shows how the observing cadence
+affects the constraint on :math:`\rho`.
 
 .. _values-and-derivatives-in-one-call:
 
