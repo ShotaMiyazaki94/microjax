@@ -6,6 +6,11 @@ their parameter derivatives. The default :doc:`CPU integrator
 <finite_source_cpu>` supports finite sources with linear limb darkening.
 The :ref:`GPU integrator <gpu-configuration>` is optional.
 
+For single-lens microlensing (1L1S), including finite-source
+magnification and astrometric centroid shifts, see
+`singlens <https://singlens.readthedocs.io/en/latest/>`_,
+a complementary JAX package.
+
 See :doc:`getting_started` for the 0.2.0 API and changes from 0.1.1.
 The :doc:`binary-lens example <usage>` reproduces the figure below.
 

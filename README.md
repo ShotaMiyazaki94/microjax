@@ -9,6 +9,11 @@ sources with linear limb darkening. The
 is optional. For fits near caustics, start with the CPU integrator and
 check [derivative accuracy](https://shotamiyazaki94.github.io/microjax/working_with_jax.html#numerical-accuracy).
 
+For single-lens microlensing (1L1S), including finite-source
+magnification and astrometric centroid shifts, see
+[singlens](https://github.com/ShotaMiyazaki94/singlens),
+a complementary JAX package.
+
 [Documentation](https://shotamiyazaki94.github.io/microjax/) ·
 [Installation](https://shotamiyazaki94.github.io/microjax/getting_started.html) ·
 [Binary lens](https://shotamiyazaki94.github.io/microjax/usage.html) ·
